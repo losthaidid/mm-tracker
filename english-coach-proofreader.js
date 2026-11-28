@@ -1,18 +1,17 @@
-/* A user-started check against LanguageTool's public proofreading API. */
+/* Run the on-device proofreader off the editor's main thread. */
 (function (root) {
   'use strict';
 
-  const endpoint = 'https://api.languagetool.org/v2/check';
-  const maxBytes = 20000;
+  const script = root.document?.currentScript?.src || root.location?.href;
   const cutsCharacter = (text, at) =>
     /[\uD800-\uDBFF]/.test(text[at - 1] ?? '') && /[\uDC00-\uDFFF]/.test(text[at] ?? '');
 
   function suggestion(text, match) {
-    let start = match?.offset;
-    let end = start + match?.length;
+    if (!match || typeof match.rule !== 'string') return;
+    let { start, end } = match;
     if (
       !Number.isInteger(start) ||
-      !Number.isInteger(match?.length) ||
+      !Number.isInteger(end) ||
       start < 0 ||
       end < start ||
       end > text.length ||
@@ -24,9 +23,18 @@
       return;
 
     let original = text.slice(start, end);
+    if (match.rule.startsWith('MORFOLOGIK_RULE_')) {
+      const referenceCode = /^[A-Z][A-Z0-9./_-]+$/.test(original);
+      const possibleName =
+        /^\p{Lu}\p{Ll}+$/u.test(original) &&
+        (/(?:^|[^\p{L}])\p{Lu}\p{Ll}+[ \t]+$/u.test(text.slice(0, start)) ||
+          /^[ \t]+\p{Lu}\p{Ll}+(?!\p{L})/u.test(text.slice(end)));
+      if (referenceCode || possibleName) return;
+    }
+    if (match.rule === 'HE_VERB_AGR' && /\band\s+(?:he|she|it)\s+$/i.test(text.slice(0, start)))
+      return;
     let replacement = Array.isArray(match.replacements)
-      ? match.replacements.find(item => typeof item?.value === 'string' && item.value !== original)
-          ?.value
+      ? match.replacements.find(item => typeof item === 'string' && item !== original)
       : undefined;
     if (start === end) {
       // Anchor insertions to a neighbouring character in the same editor line.
@@ -54,10 +62,9 @@
       if (cutsCharacter(text, edit.start) || cutsCharacter(text, edit.end))
         edit = { start, end, replacement };
     }
-    const ruleId = typeof match.rule?.id === 'string' ? match.rule.id : 'review';
     return {
-      id: 'languagetool:' + ruleId.slice(0, 120),
-      type: 'LanguageTool',
+      id: 'proofreading:' + match.rule,
+      type: match.category || 'Grammar',
       reason: match.message.slice(0, 600),
       start,
       end,
@@ -67,46 +74,65 @@
     };
   }
 
-  async function check(text, signal) {
-    if (!text.trim()) throw new Error('Write a draft before checking it with LanguageTool.');
-    if (new TextEncoder().encode(text).length > maxBytes)
-      throw new Error('This draft exceeds LanguageTool’s 20 KB limit. Check a shorter draft.');
+  function create() {
+    let worker, pending;
 
-    let response;
-    try {
-      response = await root.fetch(endpoint, {
-        method: 'POST',
-        body: new URLSearchParams({ text, language: 'en-GB' }),
-        signal,
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        redirect: 'error',
-      });
-    } catch {
-      throw new Error(
-        signal.aborted
-          ? 'LanguageTool took too long to respond. Try again.'
-          : 'LanguageTool could not be reached. Try again when connected.'
-      );
+    function finish(error, matches) {
+      if (!pending) return;
+      const { resolve, reject, timer, text } = pending;
+      pending = null;
+      root.clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(matches.map(match => suggestion(text, match)).filter(Boolean));
     }
-    if (response.status === 429)
-      throw new Error(
-        'LanguageTool’s free limit was reached. Wait a minute before checking again.'
+
+    function stop() {
+      worker?.terminate();
+      worker = null;
+      finish(new Error('The proofreading worker closed.'));
+    }
+
+    function start() {
+      const instance = new root.Worker(
+        new URL('./english-coach-proofreader-worker.mjs?v=1', script),
+        {
+          type: 'module',
+        }
       );
-    if (response.status === 413) throw new Error('LanguageTool requires a shorter draft.');
-    if (!response.ok) throw new Error('LanguageTool could not finish the check. Try again later.');
-    const result = await response.json().catch(() => null);
-    if (!Array.isArray(result?.matches))
-      throw new Error('LanguageTool returned an unreadable result. Try again later.');
-    return result.matches
-      .slice(0, 100)
-      .map(match => suggestion(text, match))
-      .filter(Boolean);
+      instance.onmessage = ({ data }) => {
+        if (worker !== instance) return;
+        if (Array.isArray(data?.matches)) finish(null, data.matches);
+        else stop();
+      };
+      instance.onerror = () => {
+        if (worker === instance) stop();
+      };
+      return instance;
+    }
+
+    return {
+      get available() {
+        return typeof root.Worker === 'function';
+      },
+      check(text) {
+        return new Promise((resolve, reject) => {
+          if (pending) return reject(new Error('A draft is already being checked.'));
+          worker ??= start();
+          pending = { resolve, reject, text, timer: root.setTimeout(stop, 60000) };
+          try {
+            worker.postMessage(text);
+          } catch {
+            stop();
+          }
+        });
+      },
+      stop,
+    };
   }
 
-  function additionalIssues(local, fromService) {
+  function additionalIssues(local, proofread) {
     const occupied = local.map(issue => issue.edit ?? issue);
-    return fromService.filter(issue => {
+    return proofread.filter(issue => {
       const range = issue.edit ?? issue;
       if (occupied.some(other => range.start < other.end && other.start < range.end)) return false;
       occupied.push(range);
@@ -129,5 +155,5 @@
     return { text, issues };
   }
 
-  root.WorkHubEnglishCoachLanguageTool = { check, additionalIssues, afterEdit };
+  root.WorkHubEnglishCoachProofreader = { create, additionalIssues, afterEdit };
 })(globalThis);

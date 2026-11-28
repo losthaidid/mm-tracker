@@ -26,6 +26,10 @@ Full licence: vendor/pdf-lib/LICENSE.md.
 
 These modules are loaded locally and on demand. No PDF parsing service is used.
 
+LingoTweaker 0.2.8 (LGPL-2.1-or-later) powers on-device proofreading in English
+Coach. Version, source, and data attribution are in vendor/lingotweaker/README.md.
+Full licence: vendor/lingotweaker/LICENSE.
+
 auth-js
 MIT License
 

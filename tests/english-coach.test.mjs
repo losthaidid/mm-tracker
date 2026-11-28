@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import '../english-grammar-data.js';
 import '../english-grammar-checks.js';
 import '../english-coach-engine.js';
 import '../english-coach-rich.js';
-import '../english-coach-languagetool.js';
 
 test('grammar lessons cover three levels and every live feedback link resolves', () => {
   const { groups, byId } = globalThis.WorkHubEnglishGrammarData;
@@ -99,23 +99,28 @@ test('live feedback catches the reported question and keeps valid modal question
   }
 });
 
-test('LanguageTool insertions use real editor characters around emoji and paragraph breaks', async t => {
+test('On-device proofreading anchors insertions around emoji and paragraph breaks', async t => {
+  const { window } = new JSDOM('', { url: 'https://example.test/', runScripts: 'outside-only' });
+  t.after(() => window.close());
+  window.WorkHubEnglishCoachEngine = globalThis.WorkHubEnglishCoachEngine;
+  const match = (start, end, value) =>
+    ({ start, end, rule: 'GRAMMAR', message: 'Check this.', replacements: [value] });
+  window.Worker = class {
+    postMessage() {
+      queueMicrotask(() => this.onmessage({ data: {
+        matches: [match(2, 2, '!'), match(3, 3, 'Say '), match(0, 1, 'invalid'), match(8, 9, 'invalid')],
+      }}));
+    }
+    terminate() {}
+  };
+  window.eval(readFileSync(new URL('../english-coach-proofreader.js', import.meta.url), 'utf8'));
   const draft = '😀\nHello';
-  const match = (offset, length, value) => ({ offset, length, message: 'Check this.', replacements: [{ value }] });
-  const fetch = t.mock.method(globalThis, 'fetch', async () => ({
-    ok: true,
-    json: async () => ({
-      matches: [match(2, 0, '!'), match(3, 0, 'Say '), match(0, 1, 'invalid'), match(8, 1, 'invalid')],
-    }),
-  }));
-  const checker = globalThis.WorkHubEnglishCoachLanguageTool;
-  const signal = new AbortController().signal;
-  const checked = await checker.check(draft, signal);
-  assert.deepEqual(checked.map(issue => issue.edit), [
+  const checker = window.WorkHubEnglishCoachProofreader.create();
+  const checked = await checker.check(draft);
+  assert.deepEqual(Array.from(checked, issue => ({...issue.edit})), [
     { start: 0, end: 2, replacement: '😀!' },
     { start: 3, end: 4, replacement: 'Say H' },
   ]);
   assert.ok(checked.every(issue => draft.slice(issue.start, issue.end) === issue.original));
-  await assert.rejects(checker.check('😀'.repeat(5001), signal), /20 KB limit/);
-  assert.equal(fetch.mock.callCount(), 1);
+  checker.stop();
 });

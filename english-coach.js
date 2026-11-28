@@ -4,7 +4,7 @@
 
   const E = root.WorkHubEnglishCoachEngine;
   const R = root.WorkHubEnglishCoachRichText;
-  const LT = root.WorkHubEnglishCoachLanguageTool;
+  const P = root.WorkHubEnglishCoachProofreader;
   const $ = id => document.getElementById(id);
   const esc = value =>
     String(value ?? '').replace(
@@ -38,6 +38,7 @@
   const sizes = max => options(Array.from({ length: max }, (_, i) => [i + 1, i + 1]));
 
   function install(a) {
+    const proofreader = P?.create();
     let owner = '',
       state = E.validState(),
       screen = 'draft',
@@ -50,7 +51,9 @@
       reviewedText = '',
       issues = [],
       dismissed = new Set(),
-      languageReview = null;
+      proofreadReview = null,
+      pendingProofread = null,
+      proofreadFailed = false;
     let lessonId = Object.keys(E.lessons)[0],
       exerciseResult,
       editingCard = null,
@@ -95,7 +98,7 @@
     function sync(account) {
       if (account === owner) return;
       flush();
-      clearLanguageReview();
+      clearProofreader();
       draftChanges.disconnect();
       owner = account;
       editor = selection = null;
@@ -170,21 +173,14 @@
           <small id="ecStorage">Draft and practice progress are saved in this browser. Live Feedback runs on this device.</small></footer></section>
         <section class="ec-review" id="ecReview" aria-labelledby="ecReviewTitle"><div class="ec-review-head"><h3 id="ecReviewTitle" tabindex="-1">Writing feedback</h3>
           <span id="ecCount" class="ec-count" aria-live="polite"></span></div>
-          ${
-            LT
-              ? `<div class="ec-language-check">
-            ${button('check-language-tool', 'Check with LanguageTool', 'id="ecLanguageCheck" aria-describedby="ecLanguageNotice"')}
-            <small id="ecLanguageNotice">This free check sends the draft text to <a href="https://languagetool.org/" target="_blank" rel="noopener noreferrer">LanguageTool</a>. <a href="https://languagetool.org/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></small>
-            <p id="ecLanguageStatus" role="status"></p>
-          </div>`
-              : ''
-          }
+          <p id="ecProofreaderStatus" class="ec-proofreader-status" role="status"></p>
+          ${button('retry-proofreader', 'Retry spelling and grammar checks', 'id="ecProofreaderRetry" hidden')}
           <div id="ecIssues"></div></section></div>`;
     }
 
     function renderPane() {
       flush();
-      clearLanguageReview();
+      clearProofreader();
       draftChanges.disconnect();
       editor = selection = null;
       composing = false;
@@ -227,33 +223,28 @@
       const { text, pieces } = currentText();
       if (text !== reviewedText) dismissed.clear();
       reviewedText = text;
-      if (languageReview && languageReview.text !== text) clearLanguageReview();
       const local = E.check(text, state.mode);
-      const additional = languageReview?.issues
-        ? LT.additionalIssues(local, languageReview.issues)
-        : [];
+      const additional =
+        proofreadReview?.text === text ? P.additionalIssues(local, proofreadReview.issues) : [];
       issues = [...local, ...additional]
         .filter(issue => !dismissed.has(issueKey(issue)))
         .sort((a, b) => a.start - b.start || b.end - a.end);
-      if (LT) {
-        const checking = !!languageReview?.controller;
-        $('ecLanguageCheck').disabled = checking || !text.trim();
-        $('ecLanguageStatus').textContent = checking
-          ? 'Checking with LanguageTool…'
-          : languageReview?.message ||
-            (languageReview?.issues
-              ? additional.length
-                ? `LanguageTool added ${additional.length} suggestion${additional.length === 1 ? '' : 's'}.`
-                : 'No additional LanguageTool suggestions.'
-              : '');
-      }
+      checkDraft(text);
+      const checking = !!pendingProofread && !!text.trim();
+      $('ecProofreaderRetry').hidden = !proofreadFailed || !text.trim();
+      $('ecProofreaderStatus').textContent =
+        proofreadFailed && text.trim()
+          ? 'Expanded spelling and grammar checks could not load.'
+          : checking && !proofreadReview
+            ? 'Loading spelling and grammar checks…'
+            : '';
       const host = $('ecIssues');
       const count = issues.length
         ? `${issues.length} suggestion${issues.length === 1 ? '' : 's'}`
         : '';
       $('ecCount').textContent = count;
       $('ecFeedbackSummary').textContent =
-        count || (text.trim() ? 'No suggestions' : 'Start typing');
+        count || (checking ? 'Checking…' : text.trim() ? 'No suggestions' : 'Start typing');
       host.innerHTML = issues.length
         ? `<ul class="ec-issues">${issues
             .map(
@@ -273,9 +264,11 @@
             )
             .join('')}</ul>`
         : `<p class="ec-empty">${
-            text.trim()
-              ? 'No suggestions from the current checks. Read through the draft once before copying.'
-              : 'Start typing to see suggestions and short explanations here.'
+            checking
+              ? 'Checking the draft…'
+              : text.trim()
+                ? 'No suggestions from the current checks. Read through the draft once before copying.'
+                : 'Start typing to see suggestions and short explanations here.'
           }</p>`;
       if (!saved)
         putStatus(
@@ -284,31 +277,31 @@
         );
       highlight(pieces);
     }
-    function clearLanguageReview() {
-      languageReview?.controller?.abort();
-      languageReview = null;
+    function clearProofreader() {
+      pendingProofread = proofreadReview = null;
+      proofreadFailed = false;
+      proofreader?.stop();
     }
-    async function checkWithLanguageTool() {
-      if (!LT || !editor?.isConnected || !permitted() || languageReview?.controller) return;
-      if (composing) {
-        editor.blur();
-        composing = false;
-      }
-      const { text } = currentText();
-      const pending = { text, controller: new AbortController() };
-      languageReview = pending;
-      refresh();
-      const timeout = setTimeout(() => pending.controller.abort(), 15000);
+    async function checkDraft(text) {
+      if (
+        !proofreader?.available ||
+        !text.trim() ||
+        pendingProofread ||
+        proofreadFailed ||
+        (proofreadReview?.text === text && !proofreadReview.needsCheck)
+      )
+        return;
+      const pending = { text };
+      pendingProofread = pending;
       try {
-        const checked = await LT.check(text, pending.controller.signal);
-        if (languageReview !== pending) return;
-        languageReview = { text, issues: checked };
-      } catch (error) {
-        if (languageReview !== pending) return;
-        languageReview = { text, message: error.message };
-      } finally {
-        clearTimeout(timeout);
+        const checked = await proofreader.check(text);
+        if (pendingProofread !== pending) return;
+        if (currentText().text === text) proofreadReview = { text, issues: checked };
+      } catch {
+        if (pendingProofread !== pending) return;
+        proofreadFailed = true;
       }
+      pendingProofread = null;
       refresh();
     }
     function changed() {
@@ -481,8 +474,10 @@
       } else if (issue.edit) {
         const editRange = R.range(document, pieces, issue.edit);
         if (editRange && command('insertText', issue.edit.replacement, editRange)) {
-          if (languageReview?.issues)
-            languageReview = LT.afterEdit(languageReview, issue.edit, currentText().text);
+          if (proofreadReview?.text === text) {
+            proofreadReview = P.afterEdit(proofreadReview, issue.edit, currentText().text);
+            if (proofreadReview) proofreadReview.needsCheck = true;
+          }
           if (Object.hasOwn(E.lessons, issue.id)) counters(issue.id).seen++;
           refresh();
           putStatus('Suggestion applied.');
@@ -637,7 +632,7 @@
     function mount() {
       if (!permitted()) {
         flush();
-        clearLanguageReview();
+        clearProofreader();
         draftChanges.disconnect();
         editor = selection = null;
         root.CSS?.highlights?.delete?.('ec-review');
@@ -663,8 +658,10 @@
       const action = target.dataset.ec;
       if (action === 'screen') switchScreen(target.dataset.screen);
       else if (action === 'show-feedback' && editor) showFeedback();
-      else if (action === 'check-language-tool') void checkWithLanguageTool();
-      else if (action === 'format' && editor && Object.hasOwn(commands, target.dataset.command))
+      else if (action === 'retry-proofreader') {
+        proofreadFailed = false;
+        refresh();
+      } else if (action === 'format' && editor && Object.hasOwn(commands, target.dataset.command))
         command(target.dataset.command);
       else if (action === 'table-controls') {
         const controls = $('ecTableControls');

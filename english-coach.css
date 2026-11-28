@@ -66,25 +66,12 @@
   margin: 0;
   font-size: 1rem;
 }
-.ec-language-check {
-  display: grid;
-  gap: 6px;
-  padding-block: 12px;
-  border-bottom: 1px solid var(--ec-line);
-}
-.ec-language-check button {
-  justify-self: start;
-  min-height: 44px;
-}
-.ec-language-check small,
-#ecLanguageStatus {
+.ec-proofreader-status {
   color: var(--ec-muted);
   line-height: 1.45;
+  margin-block: 8px;
 }
-#ecLanguageStatus {
-  margin: 0;
-}
-#ecLanguageStatus:empty {
+.ec-proofreader-status:empty {
   display: none;
 }
 .ec-draft-head label,
