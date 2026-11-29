@@ -40,66 +40,6 @@
 .extra-tool-status {
   color: var(--hub-muted, #465b75);
 }
-.calc-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.84fr);
-  gap: 16px;
-  align-items: stretch;
-}
-#calcSource {
-  width: 100%;
-  min-height: 14rem;
-  padding: 12px;
-  line-height: 1.5;
-  font-family: ui-monospace, Consolas, monospace;
-  resize: vertical;
-}
-.calc-output {
-  background: var(--hub-surface-soft, #f4f7fb);
-  border: 1px solid var(--hub-border, #d5dfe9);
-  border-radius: 12px;
-  padding: 14px;
-}
-.calc-output h4,
-.calc-output > div > p {
-  margin-bottom: 8px;
-}
-.calc-results {
-  display: grid;
-  gap: 4px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 23rem;
-  overflow: auto;
-}
-.calc-results li {
-  display: grid;
-  grid-template-columns: 3.15rem minmax(0, 1fr);
-  gap: 6px;
-  align-items: start;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--hub-border, #d5dfe9);
-}
-.calc-line,
-.calc-expression {
-  color: var(--hub-muted, #465b75);
-  font-size: 0.86rem;
-}
-.calc-expression,
-.calc-results strong {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.calc-error {
-  color: var(--hub-danger, #a42739);
-}
-.calc-help {
-  margin-block-end: 0;
-}
-.calc-help li {
-  margin-block: 5px;
-}
 .pdf-contents-list {
   display: grid;
   gap: 8px;
@@ -136,9 +76,6 @@
   font-weight: 600;
 }
 @media (max-width: 650px) {
-  .calc-workspace {
-    grid-template-columns: 1fr;
-  }
   .pdf-contents-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
