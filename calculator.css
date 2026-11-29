@@ -627,11 +627,9 @@
   border: 11px solid transparent;
   border-bottom-color: #8b65b5;
 }
-.calc-scene[data-play='yes'] .calc-toy,
-.calc-scene[data-play='yes'] .calc-group,
-.calc-scene[data-play='yes'] .calc-value-chip {
-  animation: calc-pop 0.35s cubic-bezier(0.16, 0.9, 0.46, 1.25) both;
-  animation-delay: calc(var(--g, 0) * 105ms + min(var(--i, 0), 20) * 23ms);
+.calc-scene[data-play='yes'] [data-calc-cue] {
+  animation: calc-pop var(--beat-time) cubic-bezier(0.16, 0.9, 0.46, 1.25) both;
+  animation-delay: calc(var(--beat) * var(--beat-time));
 }
 /* The two colours enter from opposite sides before their sets meet. */
 .calc-scene[data-play='yes'] .calc-adding .calc-toy {
@@ -653,13 +651,14 @@
   }
 }
 .calc-scene[data-play='yes'] .calc-toy-removed {
-  animation: calc-remove 0.5s ease-in-out 0.38s both;
+  animation-name: calc-remove;
+  animation-timing-function: ease-in-out;
 }
-.calc-scene[data-play='yes'] :is(.calc-fill-bar i, .calc-numberline i, .calc-ruler) {
-  animation: calc-extend 0.58s cubic-bezier(0.16, 0.9, 0.46, 1) both;
+.calc-scene[data-play='yes'] .calc-grow {
+  animation-name: calc-extend;
 }
-.calc-scene[data-play='yes'] .calc-scene-answer strong {
-  animation: calc-pop 0.34s ease-out 0.2s both;
+.calc-scene[data-play='yes'][data-paused] [data-calc-cue] {
+  animation-play-state: paused;
 }
 @keyframes calc-pop {
   from {

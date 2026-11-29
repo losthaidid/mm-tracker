@@ -40,28 +40,28 @@
     );
   const repeat = (size, draw) => Array.from({ length: size }, (_, index) => draw(index)).join('');
   const whole = value => Number.isInteger(value) && value >= 0;
-  const toy = (i, tone = i % 4, removed = false) =>
+  const toy = (tone, timing, removed = false) =>
     '<i class="calc-toy' +
     (removed ? ' calc-toy-removed' : '') +
     '" data-tone="' +
     tone +
-    '" style="--i:' +
-    i +
-    '"></i>';
+    '"' +
+    timing +
+    '></i>';
 
-  function groups(kind, a, b, groupCount, moveCount) {
+  function groups(kind, a, b, groupCount, moveCount, cue) {
     if (kind === '+') {
       const split = a + moveCount;
       return (
         '<div class="calc-group calc-mix calc-adding">' +
-        repeat(a + b, i => toy(i, i < split ? 0 : 1)) +
+        repeat(a + b, i => toy(i < split ? 0 : 1, cue())) +
         '</div>'
       );
     }
     if (kind === '-') {
       return (
         '<div class="calc-group calc-mix">' +
-        repeat(a, i => toy(i, i < a - b ? 0 : 2, i >= a - b)) +
+        repeat(a, i => (i < a - b ? toy(0, '') : toy(2, cue(), true))) +
         '</div>'
       );
     }
@@ -72,12 +72,12 @@
       repeat(
         groupCount,
         i =>
-          '<div class="calc-group" style="--g:' +
-          i +
-          '"><div class="calc-pieces">' +
-          repeat(count, j => toy(j, i % 4)) +
-          (remainder ? '<i class="calc-share" style="--part:' + remainder / b + '"></i>' : '') +
-          '</div><small>' +
+          '<div class="calc-group"><div class="calc-pieces">' +
+          repeat(count, () => toy(i % 4, cue())) +
+          (remainder ? '<i class="calc-share"' + cue('--part:' + remainder / b) + '></i>' : '') +
+          '</div><small' +
+          cue() +
+          '>' +
           escape(kind === '*' ? (i + 1) * b : Number((a / b).toPrecision(10))) +
           '</small></div>'
       ) +
@@ -85,13 +85,15 @@
     );
   }
 
-  function bar(ratio, out, total, segments = 10) {
+  function bar(ratio, out, total, cue, segments = 10) {
     return (
       '<div class="calc-bar-scene"><div class="calc-fill-bar" style="--part:' +
       ratio +
       ';--segments:' +
       segments +
-      '"><i></i></div><div class="calc-bar-labels"><span>' +
+      '"><i class="calc-grow"' +
+      cue() +
+      '></i></div><div class="calc-bar-labels"><span>' +
       escape(out) +
       '</span><span>' +
       escape(total) +
@@ -99,12 +101,15 @@
     );
   }
 
-  function numberLine(kind, a, b, out) {
+  function numberLine(kind, a, b, out, cue) {
     const end = ['+', '-', 'sign'].includes(kind) ? out : b;
     const lo = Math.min(0, a, end),
       hi = Math.max(0, a, end);
     if (!Number.isFinite(hi - lo) || lo === hi) return '';
     const place = n => 8 + ((n - lo) / (hi - lo)) * 84;
+    const first = cue(),
+      stretch = cue(),
+      last = cue();
     return (
       '<div class="calc-numberline" style="--from:' +
       place(a) +
@@ -114,7 +119,13 @@
       Math.min(place(a), place(end)) +
       '%;--length:' +
       Math.abs(place(end) - place(a)) +
-      '%"><i></i><b></b><b></b><span>' +
+      '%"><i class="calc-grow"' +
+      stretch +
+      '></i><b' +
+      first +
+      '></b><b' +
+      last +
+      '></b><span>' +
       escape(String(a)) +
       '</span><span>' +
       escape(String(end)) +
@@ -122,16 +133,16 @@
     );
   }
 
-  function cards(step, limit = 8) {
+  function cards(step, cue, limit = 8) {
     const { inputs, output, labels, kind, passed } = step;
     const values =
       kind === 'if' ? [passed ? 'True branch' : 'False branch'] : inputs.slice(0, limit);
     const incoming = values
       .map(
         (input, i) =>
-          '<span class="calc-value-chip" style="--i:' +
-          i +
-          '">' +
+          '<span class="calc-value-chip"' +
+          cue() +
+          '>' +
           (labels?.[i] ? '<small>' + escape(labels[i]) + '</small>' : '') +
           escape(input.text ?? input) +
           '</span>'
@@ -141,16 +152,21 @@
       '<div class="calc-value-scene">' +
       incoming +
       (inputs.length > limit
-        ? '<span class="calc-value-chip">+' + (inputs.length - limit) + ' more</span>'
+        ? '<span class="calc-value-chip"' + cue() + '>+' + (inputs.length - limit) + ' more</span>'
         : '') +
-      (incoming ? '<b class="calc-value-arrow">→</b>' : '') +
-      '<span class="calc-value-chip calc-value-out">' +
+      (incoming ? '<b class="calc-value-arrow"' + cue() + '>→</b>' : '') +
+      '<span class="calc-value-chip calc-value-out"' +
+      cue() +
+      '>' +
       escape(output.text) +
       '</span></div>'
     );
   }
 
-  function render(step, fallbackTheme, motion, mix) {
+  function render(step, fallbackTheme, phase, mix) {
+    // One sequence spans every group, including their subtotals.
+    let beat = 1;
+    const cue = (style = '') => ' data-calc-cue style="--beat:' + beat++ + ';' + style + '"';
     const { kind, inputs, output, operation } = step;
     const theme = themes[step.theme] ? step.theme : fallbackTheme;
     const { item, group } = themes[theme];
@@ -162,7 +178,7 @@
     let caption = '',
       artwork = '';
     if (drawMix || (countable && kind === '-' && a >= b && a <= 48)) {
-      artwork = groups(kind, a, b, 1, mix);
+      artwork = groups(kind, a, b, 1, mix, cue);
       caption =
         kind === '+'
           ? mix
@@ -170,10 +186,10 @@
             : 'Two sets of ' + item + ' join to make ' + output.text + '.'
           : 'Take away ' + inputs[1].text + ' and ' + output.text + ' remain.';
     } else if (countable && kind === '*' && a > 0 && a <= 8 && b <= 12 && v <= 48) {
-      artwork = groups(kind, a, b, a, 0);
+      artwork = groups(kind, a, b, a, 0, cue);
       caption = a + ' ' + group + ' with ' + b + ' in each make ' + output.text + '.';
     } else if (countable && kind === '/' && a >= b && a <= 48 && b > 0 && b <= 8 && a / b <= 12) {
-      artwork = groups(kind, a, b, b, 0);
+      artwork = groups(kind, a, b, b, 0, cue);
       caption =
         a +
         ' shared among ' +
@@ -185,14 +201,14 @@
         ' each.' +
         (a % b ? ' Each partly filled piece shows ' + (a % b) + '/' + b + ' of one.' : '');
     } else if (scalar && kind === 'percent' && v >= 0 && v <= 1) {
-      artwork = bar(v, inputs[0].text + '%', '100%', 10);
+      artwork = bar(v, inputs[0].text + '%', '100%', cue);
       caption = inputs[0].text + ' out of every 100 is ' + output.text + '.';
     } else if (countable && kind === '/' && b > 0 && a < b) {
-      artwork = bar(v, a + ' parts', b + ' parts', b <= 20 ? b : 1);
+      artwork = bar(v, a + ' parts', b + ' parts', cue, b <= 20 ? b : 1);
       caption = 'Fill ' + a + ' of ' + b + ' equal parts to get ' + output.text + '.';
     } else if (scalar && kind === '*' && a > 0 && b > 0 && (a < 1 || b < 1)) {
       const part = Math.min(a, b);
-      artwork = bar(part, output.text, Math.max(a, b));
+      artwork = bar(part, output.text, Math.max(a, b), cue);
       caption =
         (a < b ? inputs[0].text : inputs[1].text) +
         ' of ' +
@@ -212,7 +228,7 @@
         '<div class="calc-square" style="--side:' +
         side +
         '">' +
-        repeat(side * side, i => toy(i, Math.floor(i / side) % 4)) +
+        repeat(side * side, i => toy(Math.floor(i / side) % 4, cue())) +
         '</div>';
       caption = side + ' rows of ' + side + ' form a square with ' + side * side + ' ' + item + '.';
     } else if (
@@ -228,12 +244,10 @@
         repeat(
           side,
           layer =>
-            '<div class="calc-group" style="--g:' +
-            layer +
-            '"><div class="calc-square" style="--side:' +
+            '<div class="calc-group"><div class="calc-square" style="--side:' +
             side +
             '">' +
-            repeat(side * side, i => toy(i, layer)) +
+            repeat(side * side, () => toy(layer, cue())) +
             '</div></div>'
         ) +
         '</div>';
@@ -248,18 +262,26 @@
         '.';
     } else if (kind === 'convert') {
       artwork =
-        '<div class="calc-ruler">' +
-        repeat(13, i => '<i style="--i:' + i + '"></i>') +
+        '<div class="calc-ruler calc-grow"' +
+        cue() +
+        '>' +
+        repeat(13, () => '<i></i>') +
         '</div>' +
-        cards(step);
+        cards(step, cue);
       caption = 'The same quantity is measured in a different unit.';
     } else if (kind === 'balance') {
       artwork =
-        '<div class="calc-scale"><span>' +
+        '<div class="calc-scale"><span' +
+        cue() +
+        '>' +
         escape(inputs[0].text) +
         ' × ' +
         escape(step.unknown) +
-        '</span><b>=</b><span>' +
+        '</span><b' +
+        cue() +
+        '>=</b><span' +
+        cue() +
+        '>' +
         escape(inputs[1].text) +
         '</span></div>';
       caption =
@@ -271,13 +293,13 @@
         output.text +
         '.';
     } else if (scalar && ['+', '-', 'sign', '=', '==', '!=', '>', '<', '>=', '<='].includes(kind)) {
-      artwork = numberLine(kind, a, b, v);
+      artwork = numberLine(kind, a, b, v, cue);
       caption = ['+', '-', 'sign'].includes(kind)
         ? 'Move from ' + inputs[0].text + ' to ' + output.text + ' on the number line.'
         : 'Compare ' + inputs[0].text + ' and ' + inputs[1].text + ' by their position.';
     }
     if (!artwork) {
-      artwork = cards(step);
+      artwork = cards(step, cue);
       caption = step.omitted
         ? 'More steps were evaluated. This is the final result.'
         : kind === 'operation'
@@ -299,18 +321,26 @@
               : kind === 'pow'
                 ? inputs[0].text + ' ^ ' + inputs[1].text
                 : '';
+    const answer = cue();
+    const beatTime = beat <= 20 ? 150 : beat <= 40 ? 110 : 85;
     return (
       '<div class="calc-scene" data-theme="' +
       theme +
       '" data-play="' +
-      (motion ? 'yes' : 'no') +
-      '"><div class="calc-scene-title"><span>' +
+      (phase === 'static' ? 'no' : 'yes') +
+      '" style="--beat-time:' +
+      beatTime +
+      'ms"' +
+      (phase === 'ready' ? ' data-paused' : '') +
+      '><div class="calc-scene-title"><span>' +
       escape(names[kind] || (kind === 'operation' ? operation : kind)) +
       '</span>' +
       (expression ? '<code>' + escape(expression) + '</code>' : '') +
       '</div><div class="calc-artwork">' +
       artwork +
-      '</div><div class="calc-scene-answer"><strong>' +
+      '</div><div class="calc-scene-answer"' +
+      answer +
+      '><strong>' +
       escape(output.text) +
       '</strong>' +
       (caption ? '<p>' + escape(caption) + '</p>' : '') +

@@ -56,7 +56,8 @@ solve(3 * x + 5 = 20, x)`;
       frame = 0,
       mix = 0,
       timer,
-      playing = false;
+      playback = 'idle',
+      stepFinished = false;
     let audio, editor, editorName, mounted, dragGroup;
     const panel = () => document.getElementById('workhubCalculator');
     const key = (kind = '') => 'workhub.calculator' + kind + '.v1:' + encodeURIComponent(owner);
@@ -237,6 +238,11 @@ solve(3 * x + 5 = 20, x)`;
 
     function sceneButtons() {
       const frames = row?.trace || [];
+      const control = {
+        idle: ['replay', '↻ Replay'],
+        playing: ['pause', 'Ⅱ Pause'],
+        paused: ['resume', '▶ Resume'],
+      }[playback];
       return (
         '<button type="button" data-calc="back"' +
         (frame > 0 ? '' : ' disabled') +
@@ -250,7 +256,9 @@ solve(3 * x + 5 = 20, x)`;
         '<button type="button" class="calc-replay"' +
         (frames.length ? '' : ' disabled') +
         ' data-calc="' +
-        (playing ? 'pause">Ⅱ Pause' : 'replay">↻ Replay') +
+        control[0] +
+        '">' +
+        control[1] +
         '</button>'
       );
     }
@@ -297,7 +305,7 @@ solve(3 * x + 5 = 20, x)`;
       );
     }
 
-    function sceneContent(animate) {
+    function sceneContent(phase = 'static') {
       if (row?.error)
         return (
           '<div class="calc-scene calc-scene-error"><strong>Check this expression</strong><p>' +
@@ -305,34 +313,41 @@ solve(3 * x + 5 = 20, x)`;
           '</p></div>'
         );
       const step = row.trace[frame];
-      return stage.render(step, preferences.theme, animate && motion(), mix) + mixButtons(step);
+      return (
+        stage.render(step, preferences.theme, motion() ? phase : 'static', mix) + mixButtons(step)
+      );
     }
 
-    function paintStage(animate = false, showInputs = false) {
+    function paintStage(phase = 'static', showInputs = false) {
       const host = panel();
       if (!host) return;
+      stepFinished = false;
       const theme = host.querySelector('#calcTheme');
       const customTheme = row.trace?.[frame]?.theme;
       const themeValue = customTheme || preferences.theme;
       if (theme.disabled !== !!customTheme || theme.value !== themeValue)
         host.querySelector('#calcSceneTheme').innerHTML = sceneTheme();
+      host.querySelector('#calcScene').innerHTML = sceneContent(phase);
+      paintTransport(host);
+      if (showInputs) host.querySelector('#calcInputTools').innerHTML = inputTools();
+    }
+
+    function paintTransport(host = panel()) {
       const focused = document.activeElement;
       const transport = host.querySelector('#calcTransport');
       const focusedControl = transport.contains(focused) ? focused.dataset.calc : '';
-      host.querySelector('#calcScene').innerHTML = sceneContent(animate);
       transport.innerHTML = sceneButtons();
       if (focusedControl) {
-        const target = ['pause', 'replay'].includes(focusedControl)
+        const target = ['pause', 'resume', 'replay'].includes(focusedControl)
           ? transport.querySelector('.calc-replay')
           : transport.querySelector('[data-calc="' + focusedControl + '"]:not(:disabled)');
         (target || transport.querySelector('.calc-replay'))?.focus({ preventScroll: true });
       }
-      if (showInputs) host.querySelector('#calcInputTools').innerHTML = inputTools();
     }
 
     function stop() {
       root.clearTimeout(timer);
-      playing = false;
+      playback = 'idle';
     }
 
     function enableSound() {
@@ -366,28 +381,28 @@ solve(3 * x + 5 = 20, x)`;
 
     function play() {
       stop();
-      if (!row.trace || !motion()) {
+      if (!row.trace || !motion() || document.hidden) {
         paintStage();
         return;
       }
       mounted = panel();
-      const visual = () => {
-        if (!playing || panel() !== mounted || !a.active() || document.hidden || !motion()) {
-          stop();
-          if (panel() === mounted) paintStage();
-          return;
-        }
-        playing = frame < row.trace.length - 1;
-        paintStage(true);
-        chime();
-        if (playing)
-          timer = root.setTimeout(() => {
-            frame += 1;
-            visual();
-          }, 1500);
-      };
-      playing = true;
-      visual();
+      playback = 'playing';
+      paintStage('playing');
+      chime();
+    }
+
+    function afterStep() {
+      if (frame === row.trace.length - 1) {
+        stop();
+        paintTransport();
+        return;
+      }
+      timer = root.setTimeout(() => {
+        if (panel() !== mounted || !a.active()) return stop();
+        frame += 1;
+        mix = 0;
+        play();
+      }, 500);
     }
 
     function evaluate(wanted, autoplay = false) {
@@ -415,8 +430,9 @@ solve(3 * x + 5 = 20, x)`;
       const host = panel();
       if (!host) return;
       host.querySelector('#calcResults').innerHTML = results();
-      paintStage(false, true);
-      if (autoplay && preferences.autoplay && motion() && row !== demo && !row.error) {
+      const shouldPlay = autoplay && preferences.autoplay && motion() && row !== demo && !row.error;
+      paintStage(shouldPlay ? 'ready' : 'static', true);
+      if (shouldPlay) {
         mounted = host;
         timer = root.setTimeout(play, 190);
       }
@@ -452,7 +468,7 @@ solve(3 * x + 5 = 20, x)`;
           </div>
           <section class="calc-theater" aria-label="Animation stage">
             <div class="calc-stage-head"><h4 id="calcStageHeading" tabindex="-1">Animation stage</h4><div id="calcSceneTheme">${sceneTheme()}</div></div>
-            <div id="calcScene" class="hub-sensitive" aria-live="polite" aria-atomic="true">${sceneContent(false)}</div>
+            <div id="calcScene" class="hub-sensitive" aria-live="polite" aria-atomic="true">${sceneContent()}</div>
             <div class="calc-stage-footer">
               <div id="calcTransport" class="calc-transport">${sceneButtons()}</div>
               <div class="calc-preferences"><label><input type="checkbox" id="calcAutoplay"${preferences.autoplay ? ' checked' : ''}> Autoplay</label>
@@ -766,6 +782,16 @@ solve(3 * x + 5 = 20, x)`;
             ?.focus({ preventScroll: true });
         return;
       }
+      if (kind === 'pause' || kind === 'resume') {
+        const scene = panel().querySelector('.calc-scene');
+        const pause = kind === 'pause';
+        root.clearTimeout(timer);
+        playback = pause ? 'paused' : 'playing';
+        scene.toggleAttribute('data-paused', pause);
+        paintTransport();
+        if (!pause && stepFinished) afterStep();
+        return;
+      }
       stop();
       if (kind === 'replay') {
         enableSound();
@@ -782,7 +808,7 @@ solve(3 * x + 5 = 20, x)`;
         const [left, right] = row.trace[frame].inputs;
         mix = Math.min(right.value, Math.max(-left.value, mix + (kind === 'move-right' ? -1 : 1)));
       }
-      paintStage(kind !== 'pause');
+      paintStage('playing');
       const next = panel().querySelector('[data-calc="' + kind + '"]:not(:disabled)');
       if (next?.matches('button')) next.focus();
       else panel().querySelector('#calcTransport button:not(:disabled)')?.focus();
@@ -845,9 +871,9 @@ solve(3 * x + 5 = 20, x)`;
             chime();
           }
         }
-        if (input.id === 'calcTheme' || !preferences.autoplay) {
+        if (input.id === 'calcTheme' || (input.id === 'calcAutoplay' && !preferences.autoplay)) {
           stop();
-          paintStage(input.id === 'calcTheme');
+          paintStage(input.id === 'calcTheme' ? 'playing' : 'static');
         }
         try {
           write('.scene', preferences);
@@ -886,6 +912,22 @@ solve(3 * x + 5 = 20, x)`;
     });
     document.addEventListener('dragend', () => {
       dragGroup = '';
+    });
+    document.addEventListener('animationend', event => {
+      if (
+        playback === 'idle' ||
+        event.animationName !== 'calc-pop' ||
+        !event.target.matches('#calcScene > .calc-scene > .calc-scene-answer')
+      )
+        return;
+      stepFinished = true;
+      if (playback === 'playing') afterStep();
+    });
+    reduceMotion?.addEventListener?.('change', () => {
+      if (panel() && reduceMotion.matches) {
+        stop();
+        paintStage();
+      }
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && panel() && a.active()) {
