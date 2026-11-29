@@ -27,6 +27,7 @@ Selections from the 29 November website ideas.
 | 104 | Make a map of related Knowledge notes | Connect Knowledge articles visually so you can follow how questions, explanations and worked examples fit together. |
 | 147 | Trace extracted figures back to the PDF | Click an extracted value to open the original PDF page and highlight its source on the page. |
 | 149 | Sync reading bookmarks across devices | Keep reading bookmarks with the WorkHub account so a bookmarked note or Knowledge article opens at the saved passage on another signed-in device. |
+| 159 | Make a handout from selected sections | Choose sections from several Knowledge articles and combine them into one printable handout with source links. |
 | — | Outlook scheduling | Start with manual busy blocks in WorkHub using time ranges only. Revisit calendar file export or automatic free/busy access if the company permits it. Deferred by request. |
 
 ## Pending website enhancements · 8 November 2026
