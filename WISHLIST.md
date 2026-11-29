@@ -15,6 +15,7 @@ Selection numbers in this section refer to the November 29 website ideas.
 | 45 | Bookmark questions as they come up | In Process Hub → Presenter controls → Questions, save a question against the current step and jump back to that step during Q&A. |
 | 78 | Add a clickable PDF table of contents | In Studio → PDF tools, choose an original page and title for each entry. Download a copy with bookmarks and optional clickable contents pages. |
 | 85 | General-purpose calculator | In Studio → Calculator, enter expressions and named values on separate lines. Evaluate percentages, convert supported units, use functions, solve linear equations, and save reusable worksheets on the device. |
+| — | Reading layout and bookmarks | Open a personal note, Knowledge note, chapter, or MM Configuration guide in the reader. Switch to full-screen reading and bookmark your position. Bookmarks are stored for your account in the current browser. |
 
 ## Pending website enhancements · 29 November 2026
 
@@ -24,6 +25,7 @@ Selections from the 29 November website ideas.
 | --- | --- | --- |
 | 102 | Export a Process Hub walkthrough as a video | Record the animated route and export it as a video that someone can watch later. |
 | 104 | Make a map of related Knowledge notes | Connect Knowledge articles visually so you can follow how questions, explanations and worked examples fit together. |
+| — | Outlook scheduling | Start with manual busy blocks in WorkHub using time ranges only. Revisit calendar file export or automatic free/busy access if the company permits it. Deferred by request. |
 
 ## Pending website enhancements · 8 November 2026
 

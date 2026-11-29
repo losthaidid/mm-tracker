@@ -12,7 +12,6 @@
     pen: 'm16 3 5 5-12 12-6 1 1-6L16 3ZM13 6l5 5',
     pin: 'm8 3 8 0-1 5 4 4H5l4-4-1-5Zm4 9v9',
     spark: 'm12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2Z',
-    arrow: 'M4 12h16m-6-6 6 6-6 6',
     trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   };
   const icon = (name, cls = '') =>
@@ -81,12 +80,32 @@
     function date(value) {
       return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     }
-    function art() {
-      return (
-        '<div class="nt-art" aria-hidden="true"><span class="nt-art-orbit"></span><span class="nt-art-spark nt-art-spark-a">✧</span><span class="nt-art-spark nt-art-spark-b">✦</span><div class="nt-art-book"><i></i><i></i><i></i>' +
-        icon('pen') +
-        '</div></div>'
-      );
+    const findNote = id => store().notes.find(n => n.id === id);
+    const notebookName = note => store().notebooks.find(b => b.id === note.notebookId)?.name;
+    function readNote(id) {
+      guard();
+      if (!a.reading) return open(id);
+      const content = () => {
+        const note = findNote(id);
+        if (!note) return;
+        return {
+          title: note.title,
+          meta: [notebookName(note), note.trashed && 'In Trash'].filter(Boolean).join(' · '),
+          html:
+            '<div class="rv-note-content hub-sensitive">' +
+            (note.body.trim()
+              ? E.markdown(note.body, { readOnly: true })
+              : '<p>This note is empty.</p>') +
+            '</div>',
+          actions:
+            !note.trashed && a.can('notes', 'edit')
+              ? btn('edit', 'Edit', 'data-id="' + esc(id) + '"')
+              : '',
+        };
+      };
+      const data = content();
+      if (!data) throw Error('This note no longer exists.');
+      a.reading.open('personal-note', id, data, content);
     }
     function cards() {
       const rows = E.find(a.state(), { query, notebookId, filter, sort });
@@ -118,18 +137,14 @@
           '</div>'
         );
       return rows
-        .map((n, i) => {
-          const book = store().notebooks.find(b => b.id === n.notebookId)?.name || 'Loose pages',
+        .map(n => {
+          const book = notebookName(n),
             project = a.state().projects.find(p => p.id === n.projectId);
           return (
             '<article class="nt-card" data-note-card="' +
             esc(n.id) +
-            '" style="--nt-order:' +
-            Math.min(i, 8) +
-            '"><div class="nt-card-top"><span class="nt-eyebrow">' +
-            icon('book') +
-            esc(book) +
-            '</span>' +
+            '"><div class="nt-card-top">' +
+            (book ? '<span class="nt-eyebrow">' + esc(book) + '</span>' : '<span></span>') +
             (!n.trashed
               ? btn(
                   'pin',
@@ -148,11 +163,16 @@
               : icon('trash')) +
             '</div><button type="button" class="nt-card-open" data-nt="open" data-id="' +
             esc(n.id) +
+            '" aria-label="Read note: ' +
+            esc(n.title) +
             '"><h3 class="hub-sensitive">' +
             esc(n.title) +
             '</h3><p class="hub-sensitive">' +
             esc(
-              n.body.replace(/[#*`\[\]]/g, '').slice(0, 160) || 'A fresh page, ready when you are.'
+              n.body
+                .replace(/[#*`\[\]]/g, '')
+                .trim()
+                .slice(0, 160)
             ) +
             '</p></button><div class="nt-card-tags hub-sensitive">' +
             n.tags
@@ -182,12 +202,9 @@
                     )
                   : '') +
                 '</div>'
-              : btn(
-                  'open',
-                  'Open note ' + icon('arrow'),
-                  'data-id="' + esc(n.id) + '"',
-                  'nt-quiet'
-                )) +
+              : a.can('notes', 'edit')
+                ? btn('edit', 'Edit', 'data-id="' + esc(n.id) + '"', 'nt-quiet')
+                : '') +
             '</div></article>'
           );
         })
@@ -195,16 +212,12 @@
     }
     function render() {
       sync();
-      return (
-        '<section class="nt-workspace" data-nt-owner="' +
-        esc(owner) +
-        '"><div class="nt-hero"><div><span class="nt-eyebrow">A LITTLE ROOM FOR YOUR THOUGHTS</span><h2>Your notes.<br><em>Ideas worth keeping.</em></h2><p>Catch a thought. Give it a home. Pick it up when you’re ready.</p><div class="nt-actions">' +
+      const library =
+        '<div class="rv-library-head"><h2>Notes</h2><div class="nt-actions">' +
         btn('new', icon('pen') + ' New note', '', 'nt-primary') +
         btn('meeting', 'Meeting note') +
         btn('book-new', '+ Notebook') +
-        '</div></div>' +
-        art() +
-        '</div><div class="nt-library-bar"><div class="nt-tabs" role="group" aria-label="Show notes">' +
+        '</div></div><div class="nt-library-bar"><div class="nt-tabs" role="group" aria-label="Show notes">' +
         [
           ['all', 'All notes'],
           ['pinned', 'Pinned'],
@@ -218,7 +231,7 @@
             )
           )
           .join('') +
-        '</div><span class="nt-library-hint">Your thoughts, in one place</span></div><div class="nt-filters"><label class="nt-search"><span class="nt-sr-only">Search notes</span><input id="ntSearch" type="search" placeholder="Search your notes…" value="' +
+        '</div></div><div class="nt-filters"><label class="nt-search"><span class="nt-sr-only">Search notes</span><input id="ntSearch" type="search" placeholder="Search your notes…" value="' +
         esc(query) +
         '"></label><label><span class="nt-sr-only">Notebook</span><select id="ntNotebook" aria-label="Filter by notebook">' +
         options(store().notebooks, notebookId, 'All notebooks') +
@@ -231,9 +244,17 @@
         ) +
         '<label><span class="nt-sr-only">Sort notes</span><select id="ntSort" aria-label="Sort notes"><option value="updated">Recently edited</option><option value="title"' +
         (sort === 'title' ? ' selected' : '') +
-        '>Title A–Z</option></select></label></div><div class="nt-results" aria-live="polite">' +
+        '>Title A–Z</option></select></label></div>' +
+        (a.reading?.shelf('notes') || '') +
+        '<div class="nt-results" aria-live="polite">' +
         cards() +
-        '</div><p class="nt-footnote">Notes save with your private workspace. Knowledge remains your reference library.</p></section>'
+        '</div>';
+      return (
+        '<section class="nt-workspace" data-nt-owner="' +
+        esc(owner) +
+        '">' +
+        (a.reading?.layout('notes', library) ?? library) +
+        '</section>'
       );
     }
     function paintList(force = false) {
@@ -246,6 +267,7 @@
         notebookId,
         filter,
         filter === 'trash' && canDelete(),
+        a.can('notes', 'edit'),
         sort,
         a.state().projects.map(p => [p.id, p.name]),
       ]);
@@ -419,12 +441,12 @@
       room.innerHTML =
         '<form id="ntEditorForm" autocomplete="off"><div class="nt-room-bar"><div class="nt-room-identity">' +
         icon('book') +
-        '<span id="ntRoomTitle">A page of your own</span></div><div class="nt-actions">' +
-        btn('focus', '⤢ Focus view', 'aria-pressed="false"') +
+        '<span id="ntRoomTitle">Note editor</span></div><div class="nt-actions">' +
+        btn('focus', '⤢ Expand editor', 'aria-pressed="false"') +
         btn('close', '✕', 'aria-label="Save and close note"') +
-        '</div></div><div class="nt-editor-scroll"><div class="nt-writing-page"><div class="nt-page-meta"><span class="nt-eyebrow">MAKE ROOM FOR A THOUGHT</span><span id="ntSaveStatus" role="status" aria-live="polite">' +
+        '</div></div><div class="nt-editor-scroll"><div class="nt-writing-page"><div class="nt-page-meta"><span id="ntSaveStatus" role="status" aria-live="polite">' +
         (existing ? 'All changes saved' : 'Your note saves as you write') +
-        '</span></div><label class="nt-sr-only" for="ntTitle">Note title</label><input id="ntTitle" name="title" class="nt-title hub-sensitive" maxlength="180" placeholder="Give your thought a title…" value="' +
+        '</span></div><label class="nt-sr-only" for="ntTitle">Note title</label><input id="ntTitle" name="title" class="nt-title hub-sensitive" maxlength="180" placeholder="Note title" value="' +
         esc(draft.title) +
         '"><div class="nt-format-bar" role="group" aria-label="Note formatting">' +
         btn('format', '<strong>B</strong>', 'data-format="bold" aria-label="Bold text"') +
@@ -602,7 +624,8 @@
         id = el.dataset.id;
       if (action === 'new') open('', '', el.classList?.contains('nt-day-quick'));
       if (action === 'meeting') open('', 'meeting');
-      if (action === 'open') open(id);
+      if (action === 'open') readNote(id);
+      if (action === 'edit' && a.can('notes', 'edit')) open(id);
       if (action === 'library') a.navigate('notes');
       if (action === 'filter') {
         filter = el.dataset.filter;
@@ -621,7 +644,7 @@
       if (action === 'focus') {
         const on = $('notesRoom').classList.toggle('nt-focus');
         el.setAttribute('aria-pressed', String(on));
-        el.textContent = on ? '↙ Comfortable view' : '⤢ Focus view';
+        el.textContent = on ? '↙ Shrink editor' : '⤢ Expand editor';
       }
       if (action === 'export') exportDraft();
       if (action === 'save-copy') {
@@ -762,6 +785,11 @@
       sync();
       saveStatus();
     }, 1500);
+    a.reading?.register('personal-note', {
+      group: 'notes',
+      title: id => findNote(id)?.title,
+      open: readNote,
+    });
     return {
       render,
       patchRender,

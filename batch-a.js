@@ -1036,7 +1036,7 @@
           (tab === 'knowledge' ? btn('glossary', 'Personal glossary ↗', '', 'batch-soft') : '');
         el.dataset.kind = filterKind;
         const target = view.querySelector(
-          '.workspace-heading,.hub-head,.project-toolbar,.panel-top'
+          '.workspace-heading,.hub-head,.rv-knowledge .hub-toolbar,.project-toolbar,.panel-top'
         );
         if (target) target.after(el);
         else view.prepend(el);

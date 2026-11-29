@@ -1455,7 +1455,8 @@
             .includes(search.toLowerCase()) &&
           (!batchA || batchA.matches('notes', n.id))
       );
-      return `${mmKnowledge?.tabs() || ''}<section class="hub">${head('YOUR SAP MM REFERENCE', 'Knowledge notebook', 'Keep the solution. Find it the next time.', btn('note-edit', '＋ New note', '', 'primary'))}${folderPanel}<div class="hub-toolbar"><input id="hubSearch" type="search" value="${esc(search)}" placeholder="Search chapter topics, SAP fields, T-codes and your notes" aria-label="Search knowledge"></div><div class="hub-grid">${chapters.html}${rows.map(n => `<article class="hub-card"><span class="hub-kicker">${esc(n.tags) || 'KNOWLEDGE NOTE'}</span><h3 class="hub-sensitive">${esc(n.title)}</h3><p>${esc(n.body.slice(0, 180))}${n.body.length > 180 ? '…' : ''}</p><div class="hub-tags"><span class="hub-badge">${esc(n.tcodes) || 'No T-code'}</span><span class="hub-meta">${esc(projectName(n.projectId))}</span></div><div class="actions">${btn('note-view', 'Read note', 'data-id="' + esc(n.id) + '"')}${btn('note-edit', 'Edit', 'data-id="' + esc(n.id) + '"', 'small')}</div></article>`).join('')}${rows.length || chapters.html || (!search && knowledgeGarden?.hasChildren()) ? '' : search ? empty('No matching notes', 'Try a different search or open a parent folder.') : empty('No notes in this folder', 'Add a personal note here or choose another reading level.', btn('note-edit', 'New note'))}</div></section>`;
+      const library = `<div class="rv-library-head"><h2>Knowledge</h2>${btn('note-edit', '＋ New note', '', 'primary')}</div><div class="hub-toolbar"><input id="hubSearch" type="search" value="${esc(search)}" placeholder="Search chapters, SAP fields or notes" aria-label="Search knowledge"></div>${reading?.shelf('knowledge') || ''}${folderPanel}<div class="hub-grid">${chapters.html}${rows.map(n => `<article class="hub-card rv-knowledge-card">${n.tags ? '<span class="hub-kicker">' + esc(n.tags) + '</span>' : ''}<h3 class="hub-sensitive">${esc(n.title)}</h3><p class="hub-sensitive">${esc(n.body.slice(0, 180))}${n.body.length > 180 ? '…' : ''}</p><div class="hub-tags">${n.tcodes ? '<span class="hub-badge">' + esc(n.tcodes) + '</span>' : ''}${n.projectId ? '<span class="hub-meta">' + esc(projectName(n.projectId)) + '</span>' : ''}</div><div class="actions">${btn('note-view', 'Read note', 'data-id="' + esc(n.id) + '"')}${btn('note-edit', 'Edit', 'data-id="' + esc(n.id) + '"', 'small')}</div></article>`).join('')}${rows.length || chapters.html || (!search && knowledgeGarden?.hasChildren()) ? '' : search ? empty('No matching notes', 'Try a different search or open a parent folder.') : empty('No notes in this folder', 'Add a knowledge note or browse a different folder.', btn('note-edit', 'New note'))}</div>`;
+      return `${mmKnowledge?.tabs() || ''}<section class="hub rv-knowledge">${reading?.layout('knowledge', library) ?? library}</section>`;
     }
     function noteEditor(id = '') {
       const n = data().notes.find(n => n.id === id) || {};
@@ -1485,26 +1486,41 @@
       const s = a.state();
       return `<div class="hub-tags">${r.projectId && s.projects.some(x => x.id === r.projectId) ? btn('project', esc(projectName(r.projectId)), 'data-id="' + esc(r.projectId) + '"', 'small') : ''}${r.ticketId && s.tickets.some(x => x.id === r.ticketId) ? btn('ticket', 'Open ticket', 'data-id="' + esc(r.ticketId) + '"', 'small') : ''}${r.itemId && s.specs.some(x => x.id === r.itemId) ? btn('item', 'Open project item', 'data-id="' + esc(r.itemId) + '"', 'small') : ''}${r.noteId && data().notes.some(x => x.id === r.noteId) ? btn('note-view', 'Read knowledge note', 'data-id="' + esc(r.noteId) + '"', 'small') : ''}${r.labCaseId && data().lab.some(c => c.id === r.labCaseId) ? '<button type="button" data-bench="open" data-kind="lab" data-id="' + esc(r.labCaseId) + '">Return to investigation board ↗</button>' : ''}</div>`;
     }
-    function viewNote(id) {
+    function knowledgeNote(id) {
       const n = data().notes.find(n => n.id === id);
-      if (!n) throw Error('Note no longer exists.');
-      a.openModal(
-        n.title,
-        `<div class="hub-detail"><span class="hub-kicker">${esc(n.tags)}</span><p class="hub-badge">${esc(n.tcodes) || 'Reference note'}</p>${[
-          ['Situation, cause and solution', n.body],
-          ['Configuration', n.configuration],
-          ['Common errors', n.errors],
-          ['Testing checklist', n.testing],
-        ]
-          .map(([label, v]) =>
-            v
-              ? `<section><h3>${label}</h3><p class="prewrap hub-sensitive">${esc(v)}</p></section>`
-              : ''
-          )
-          .join(
-            ''
-          )}${recordLinks(n)}<div class="actions">${btn('note-edit', 'Edit note', 'data-id="' + esc(id) + '"')}${btn('note-copy', 'Copy note', 'data-id="' + esc(id) + '"')}</div></div>`
-      );
+      if (!n) return;
+      const sections = [
+        ['Situation, cause and solution', n.body],
+        ['Configuration', n.configuration],
+        ['Common errors', n.errors],
+        ['Testing checklist', n.testing],
+      ]
+        .map(([label, v]) =>
+          v
+            ? `<section class="rv-note-section"><h3>${label}</h3><p class="prewrap hub-sensitive">${esc(v)}</p></section>`
+            : ''
+        )
+        .join('');
+      const ref = 'data-id="' + esc(id) + '"';
+      return {
+        title: n.title,
+        meta: [n.tcodes, n.tags].filter(Boolean).join(' · '),
+        html: (sections || '<p>This knowledge note is empty.</p>') + recordLinks(n),
+        actions:
+          (a.can('knowledge', 'edit') ? btn('note-edit', 'Edit', ref) : '') +
+          btn('note-copy', 'Copy', ref),
+      };
+    }
+    function viewNote(id) {
+      if (!featureVisible('knowledge')) throw Error('Knowledge is unavailable.');
+      const note = knowledgeNote(id);
+      if (!note) throw Error('Note no longer exists.');
+      if (reading) reading.open('knowledge-note', id, note, () => knowledgeNote(id));
+      else
+        a.openModal(
+          note.title,
+          `<div class="hub-detail"><p>${esc(note.meta)}</p>${note.html}<div class="actions">${note.actions}</div></div>`
+        );
     }
     function waiting() {
       const rows = data().waiting.filter(w =>
@@ -3188,6 +3204,7 @@
       mmKnowledge?.sync();
       mmKnowledge?.mount();
       knowledgeGarden?.sync();
+      reading?.sync();
       purchasingGuide?.sync();
       const processAccount = a.cloud().ready ? a.cloud().user?.id || '' : '';
       if (processAccount !== processHubOwner) {
@@ -4531,8 +4548,21 @@
       owner: () => a.cloud().user?.id || '',
       hubAction: handle,
     });
+    const reading = root.WorkHubReadingView?.install({
+      ...a,
+      owner: () => (a.cloud().ready ? a.cloud().user?.id || '' : ''),
+      generation: () => a.cloud().generation,
+      screen: () => viewTab,
+      canRead: group => featureVisible(group === 'notes' ? 'notes' : 'knowledge'),
+    });
+    reading?.register('knowledge-note', {
+      group: 'knowledge',
+      title: id => data().notes.find(n => n.id === id)?.title,
+      open: viewNote,
+    });
     notes = root.WorkHubNotes?.install({
       ...a,
+      reading,
       ready: () => a.cloud().ready,
       owner: () => a.cloud().user?.id || '',
     });
@@ -4589,6 +4619,7 @@
     });
     mmKnowledge = root.WorkHubMmKnowledge?.install({
       ...a,
+      reading,
       active: () => viewTab === 'knowledge',
       ready: () => a.cloud().ready,
       canView: () => featureVisible('knowledge'),
@@ -4603,6 +4634,7 @@
     };
     knowledgeGarden = root.WorkHubKnowledgeGarden?.install({
       ...learningSession,
+      reading,
       active: () =>
         viewTab === 'knowledge' && featureVisible('knowledge') && !mmKnowledge?.selected(),
       clearSearch: () => {

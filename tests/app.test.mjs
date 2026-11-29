@@ -1403,7 +1403,7 @@ test('navigating projects and months does not create conflicting record uploads'
 });
 
 test('the notebook saves linked details, escapes markup and survives backup restore',async t=>{
- const {api,document,db}=await app(t);await hubAction(api,'note-edit');const form=document.getElementById('hubNote');fill(form,{title:'<script>unsafe</script>',tags:'Goods receipt',tcodes:'MIGO',body:'Cause and solution',configuration:'Configuration path',errors:'Error details',testing:'Check quantity',projectId:api.state().activeProjectId});api.hub.submit(form);await settle();const n=api.state().workhub.notes[0];assert.equal(db.row.document.data.workhub.notes[0].body,'Cause and solution');await hubAction(api,'note-view',{id:n.id});assert.equal(document.getElementById('modalBody').querySelector('script'),null);assert.match(document.getElementById('modalBody').textContent,/Configuration path/);assert.equal(api.parseBackup(api.payload(api.state())).workhub.notes[0].tcodes,'MIGO');
+ const {api,document,db}=await app(t);await hubAction(api,'note-edit');const form=document.getElementById('hubNote');fill(form,{title:'<script>unsafe</script>',tags:'Goods receipt',tcodes:'MIGO',body:'Cause and solution',configuration:'Configuration path',errors:'Error details',testing:'Check quantity',projectId:api.state().activeProjectId});api.hub.submit(form);await settle();const n=api.state().workhub.notes[0];assert.equal(db.row.document.data.workhub.notes[0].body,'Cause and solution');await hubAction(api,'note-view',{id:n.id});const reader=document.querySelector('#readingRoom[open]');assert.equal(reader.querySelector('script'),null);assert.match(reader.textContent,/Configuration path/);assert.equal(api.parseBackup(api.payload(api.state())).workhub.notes[0].tcodes,'MIGO');
 });
 
 test('Waiting on preserves dates and notes through resolve, reopen, delete and undo',async t=>{
@@ -5370,6 +5370,53 @@ test('Notes workspace: ordinary application renders and account resets preserve 
  const {api,document,window}=await app(t);api.showTab('notes');const notes=api.hub.notes;notes.open();const body=document.getElementById('ntBody');body.value='Pending private thought';body.dispatchEvent(new window.Event('input',{bubbles:true}));api.mutate(d=>{d.calendarMonth='2026-11';});assert.equal(document.getElementById('ntBody'),body);assert.equal(body.value,'Pending private thought');assert.equal(notes.flush(),true);const id=api.state().workhub.notebook.notes[0].id;notes.close();notes.open(id);body.value='Old DOM reference';const live=document.getElementById('ntBody');live.value='Do not send to another account';live.dispatchEvent(new window.Event('input',{bubbles:true}));api.cloud.user={id:'different-owner',email:'other@example.com'};api.showTab('home');assert.equal(document.getElementById('notesRoom'),null);assert.equal(api.state().workhub.notebook.notes[0].body,'Pending private thought');
 });
 
+test('Notes reader: view access can bookmark and resume privately, and account changes clear the reader', async t => {
+ const { api, window, document, db } = await app(t);
+ const note = window.WorkHubNotesEngine.create('');
+ Object.assign(note, { title: 'Private reading title', body: '## Private section\n\n- [ ] Review later' });
+ api.mutate(d => { window.WorkHubNotesEngine.store(d).notes.push(note); });
+ await settle();
+ const permissions = window.WorkHubAccessCatalog.preset('view');
+ db.access = { userId: api.cloud.user.id, role: 'member', status: 'active', version: 2, permissions };
+ await api.access.load(api.cloud.user);
+ api.showTab('notes');
+ const button = action => document.querySelector('.rv-controls [data-rv="' + action + '"]');
+ const shelf = document.querySelector('.rv-shelf');
+ const openShelf = () => {
+  shelf.open = true;
+  shelf.dispatchEvent(new window.Event('toggle'));
+ };
+ const writes = db.calls.length;
+ document.querySelector('.nt-card-open').click();
+ assert.ok(document.querySelector('[data-rv-slot="notes"] .rv-pane'));
+ assert.equal(document.querySelector('.rv-note-content input').disabled, true);
+ assert.equal(document.querySelector('.rv-controls [data-nt="edit"]'), null);
+ assert.equal(document.getElementById('notesRoom'), null);
+ button('mode').click();
+ assert.equal(document.getElementById('readingRoom').open, true);
+ button('save').click();
+ const key = 'workhub.reading.bookmarks.v1:' + api.cloud.user.id;
+ const stored = window.localStorage.getItem(key);
+ assert.equal(JSON.parse(stored)[0].id, note.id);
+ assert.doesNotMatch(stored, /Private reading title|Private section/);
+ button('close').click();
+ openShelf();
+ shelf.querySelector('[data-rv="resume"]').click();
+ assert.equal(document.querySelector('#rvTitle').textContent, note.title);
+ assert.equal(document.querySelector('.rv-bookmark-menu').hidden, false);
+ assert.equal(db.calls.length, writes);
+ api.cloud.user = { id: '22222222-2222-4222-8222-222222222222', email: 'other@example.com' };
+ db.access.userId = api.cloud.user.id;
+ await api.access.load(api.cloud.user);
+ api.showTab('notes');
+ assert.equal(document.querySelector('.rv-pane'), null);
+ const next = document.querySelector('.rv-shelf');
+ next.open = true;
+ next.dispatchEvent(new window.Event('toggle'));
+ assert.match(next.textContent, /No bookmarks yet/);
+ assert.equal(window.localStorage.getItem(key), stored);
+});
+
 test('Performance: ordinary saves retain navigation and the editor while real palette changes still apply immediately',async t=>{
  const {api,document,window}=await app(t,{styles:true}),appearance=window.WorkHubAppearance,apply=appearance.apply;
  let palettes=0;appearance.apply=p=>{palettes++;return apply(p);};
@@ -6538,7 +6585,7 @@ test('MM Knowledge: live note search preserves the page, switches editions and r
   assert.equal(document.getElementById('mmkQuery'), query);
   assert.equal(query.value, 'earliest expiry');
   document.querySelector('[data-mmk-card="batch-shelf-life"] button').click();
-  assert.equal(document.getElementById('modal').open, true);
+  assert.ok(document.querySelector('[data-rv-slot="configuration"] .mmk-reader'));
   assert.match(document.getElementById('mmkArticleDetails').textContent, /SPRO.+CU70.+Expected result/s);
   const edition = document.getElementById('mmkGuideEdition');
   edition.value = 'cloud';
@@ -6546,7 +6593,7 @@ test('MM Knowledge: live note search preserves the page, switches editions and r
   const details = document.getElementById('mmkArticleDetails').textContent;
   assert.match(details, /SAP Central Business Configuration/);
   assert.doesNotMatch(details, /SPRO|CU70/);
-  api.closeModal();
+  document.querySelector('[data-rv="close"]').click();
   document.querySelector('.mmk-tabs [data-mode="notes"]').click();
   assert.ok(document.getElementById('hubSearch'));
   document.querySelector('.mmk-tabs [data-mode="reference"]').click();
@@ -6558,6 +6605,7 @@ test('MM Knowledge: live note search preserves the page, switches editions and r
   api.showTab('knowledge');
   assert.equal(document.getElementById('modal').open, false);
   assert.equal(document.querySelector('.mmk-workspace'), null);
+  assert.equal(document.querySelector('.rv-pane'), null);
   assert.equal(db.calls.length, writes);
 });
 

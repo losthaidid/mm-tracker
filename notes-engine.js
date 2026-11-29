@@ -165,7 +165,7 @@
         /\[([^\]\n]+)\]\((https?:\/\/[^\s<>]+)\)/g,
         '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
       );
-  function markdown(body) {
+  function markdown(body, { readOnly = false } = {}) {
     return String(body)
       .split('\n')
       .map((line, index) => {
@@ -184,9 +184,8 @@
           );
         if (check)
           return (
-            '<label class="nt-check"><input type="checkbox" data-nt-check="' +
-            index +
-            '"' +
+            '<label class="nt-check"><input type="checkbox"' +
+            (readOnly ? ' disabled' : ' data-nt-check="' + index + '"') +
             (check[1] !== ' ' ? ' checked' : '') +
             '><span>' +
             inline(check[2]) +

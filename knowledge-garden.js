@@ -131,24 +131,22 @@
   }
   const baseBody = c =>
     [c.lead, ...c.sections.map(([heading, prose]) => '## ' + heading + '\n' + prose)].join('\n\n');
+  function chapterRow(h, c, ids) {
+    const user = h.knowledgeChapters?.[c.id] || {};
+    if (user.removed) return;
+    const folderId = user.folderId ?? bookId + '-' + shelfIds[c.shelf];
+    return {
+      id: c.id,
+      title: user.title ?? c.title,
+      body: user.body ?? (c.revision ? c.lead : baseBody(c)),
+      folderId: ids.has(folderId) ? folderId : '',
+      level: c.level,
+      source: c,
+    };
+  }
   function chapterRows(h) {
-    const changes = h.knowledgeChapters || {},
-      ids = new Set(folders(h).map(f => f.id));
-    return catalog.rows
-      .map(c => {
-        const user = changes[c.id] || {},
-          folderId = user.folderId ?? bookId + '-' + shelfIds[c.shelf];
-        return {
-          id: c.id,
-          title: user.title ?? c.title,
-          body: user.body ?? (c.revision ? c.lead : baseBody(c)),
-          folderId: ids.has(folderId) ? folderId : '',
-          level: c.level,
-          source: c,
-          removed: user.removed === true,
-        };
-      })
-      .filter(r => !r.removed);
+    const ids = new Set(folders(h).map(f => f.id));
+    return catalog.rows.map(c => chapterRow(h, c, ids)).filter(Boolean);
   }
   function updateChapter(h, id, patch) {
     const rows = (h.knowledgeChapters ??= {});
@@ -366,12 +364,42 @@
             .join('') + pager,
       };
     }
+    function findChapter(id) {
+      const source = catalog.rows.find(r => r.id === id);
+      if (source) return chapterRow(h(), source, new Set(folders(h()).map(f => f.id)));
+    }
     async function openChapter(id, action, key) {
-      const row = chapterRows(h()).find(r => r.id === id);
+      const row = findChapter(id);
       if (!row) throw Error('This chapter no longer exists.');
       const show = c => (action === 'edit' ? edit('edit', id, c) : readChapter(c));
       if (!row.source.revision) {
         show(row);
+        return;
+      }
+      if (action === 'read' && a.reading) {
+        const header = {
+          title: row.title,
+          meta: row.level + ' · ' + row.source.shelf,
+          pending: true,
+        };
+        const request = a.reading.open('knowledge-chapter', id, {
+          ...header,
+          html: '<section id="kgLoading"><p role="status">Loading chapter…</p></section>',
+        });
+        if (!request) return;
+        let full;
+        try {
+          full = await chapterFile(row.source);
+        } catch {
+          a.reading.complete(request, {
+            ...header,
+            html: `<section id="kgLoading"><p role="status">This chapter could not load.</p>${btn('read', 'Retry chapter', id)}</section>`,
+          });
+          return;
+        }
+        const content = () => chapterContent(id, full);
+        const loaded = content();
+        if (loaded && token() === key && active()) a.reading.complete(request, loaded, content);
         return;
       }
       a.openModal(
@@ -394,19 +422,35 @@
       }
       if (!stillOpen()) return;
       guard(action === 'edit' ? 'edit' : 'view', key);
-      const updated = chapterRows(h()).find(r => r.id === id);
+      const updated = findChapter(id);
       if (!updated) {
         a.closeModal();
         return;
       }
       show({ ...updated, source: full, body: h().knowledgeChapters?.[id]?.body ?? baseBody(full) });
     }
-    function readChapter(c) {
-      const body = c.body.split(/\n\n(?=## )/);
+    function chapterContent(id, source) {
+      const chapter = findChapter(id);
+      if (!chapter) return;
+      const body = (h().knowledgeChapters?.[id]?.body ?? baseBody(source)).split(/\n\n(?=## )/);
       const excerpt = body.shift() || '';
+      return {
+        title: chapter.title,
+        meta: chapter.level + ' · ' + source.shelf,
+        html: `<div class="kg-reader" data-access-feature="knowledge" data-kg-session="${esc(identity)}">${prose(excerpt)}${exhibits(source)}${prose(body.join('\n\n'))}<h3>SAP references and release context</h3>${references(source.refs)}</div>`,
+        actions: can('edit') ? btn('edit', 'Edit or move chapter', id) : '',
+      };
+    }
+    function readChapter(c) {
+      const content = () => chapterContent(c.id, c.source);
+      const entry = content();
+      if (a.reading) {
+        a.reading.open('knowledge-chapter', c.id, entry, content);
+        return;
+      }
       a.openModal(
-        c.title,
-        `<article class="kg-reader" data-access-feature="knowledge" data-kg-session="${esc(identity)}"><p class="kg-depth">${esc(c.level)} · ${esc(c.source.shelf)}</p>${prose(excerpt)}${exhibits(c.source)}${prose(body.join('\n\n'))}<h3>SAP references and release context</h3>${references(c.source.refs)}<div class="actions">${can('edit') ? btn('edit', 'Edit or move chapter', c.id) : ''}</div></article>`
+        entry.title,
+        `<p class="kg-depth">${esc(entry.meta)}</p>${entry.html}<div class="actions">${entry.actions}</div>`
       );
       document.getElementById('modalBody').scrollTop = 0;
     }
@@ -546,6 +590,15 @@
       } catch (e) {
         a.tell(e.message, true);
       }
+    });
+    a.reading?.register('knowledge-chapter', {
+      group: 'knowledge',
+      title: id => findChapter(id)?.title,
+      open(id) {
+        const key = token();
+        guard('view', key);
+        return openChapter(id, 'read', key);
+      },
     });
     return {
       panel,

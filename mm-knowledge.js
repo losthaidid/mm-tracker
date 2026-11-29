@@ -208,7 +208,7 @@
       if (mode === 'terms') return switcher + terms.render();
       if (mode === 'english') return switcher + english.render();
       const results = search(query, edition, area);
-      return `${switcher}<section class="mmk-workspace" data-access-feature="knowledge"><header class="mmk-hero"><div><h2>SAP MM Configuration</h2><p>Look up the settings, maintenance screens, and checks for your SAP process.</p></div><div class="mmk-orbit" aria-hidden="true"><i></i><i></i><i></i></div></header>
+      const library = `<div class="mmk-hero rv-library-head"><h2>SAP MM Configuration</h2></div>
       <div class="mmk-controls"><label>Search the reference<input id="mmkQuery" type="search" placeholder="Try batch maintenance, earliest expiry, or OBYC" maxlength="200" value="${esc(query)}" autocomplete="off"></label><label>SAP edition<select id="mmkEdition">${option('', 'All editions', edition)}${Object.entries(
         editions
       )
@@ -220,7 +220,8 @@
       )
         .map(([value, label]) => option(value, label, area))
         .join('')}</select></label></div>
-      <div class="mmk-results-head"><h3>Configuration guides</h3><span id="mmkCount" role="status">${resultLabel(results)}</span></div><div class="mmk-grid" id="mmkResults">${cards(results)}</div></section>`;
+      ${a.reading?.shelf('configuration') || ''}<div class="mmk-results-head"><h3>Configuration guides</h3><span id="mmkCount" role="status">${resultLabel(results)}</span></div><div class="mmk-grid" id="mmkResults">${cards(results)}</div>`;
+      return `${switcher}<section class="mmk-workspace rv-configuration" data-access-feature="knowledge">${a.reading?.layout('configuration', library) ?? library}</section>`;
     }
     function updateResults() {
       const results = search(query, edition, area);
@@ -242,10 +243,16 @@
     }
     function openGuide(guide, preferredEdition) {
       const system = guide.editions.includes(preferredEdition) ? preferredEdition : '';
-      a.openModal(
-        guide.title,
-        `<article class="mmk-reader" data-access-feature="knowledge" data-guide="${esc(guide.id)}"><div class="mmk-guide-lead"><div><span class="mmk-topic">${esc(areas[guide.area])}</span><p id="mmkGuidePurpose" tabindex="-1">${esc(guide.purpose)}</p></div><label>SAP edition<select id="mmkGuideEdition">${option('', 'All available editions', system)}${guide.editions.map(value => option(value, editions[value], system)).join('')}</select></label></div><div id="mmkArticleDetails">${articleDetails(guide, system)}</div></article>`
-      );
+      const html = `<div class="mmk-reader" data-access-feature="knowledge" data-guide="${esc(guide.id)}"><div class="mmk-guide-lead"><p id="mmkGuidePurpose" tabindex="-1">${esc(guide.purpose)}</p><label>SAP edition<select id="mmkGuideEdition">${option('', 'All available editions', system)}${guide.editions.map(value => option(value, editions[value], system)).join('')}</select></label></div><div id="mmkArticleDetails">${articleDetails(guide, system)}</div></div>`;
+      if (a.reading) {
+        a.reading.open('configuration-guide', guide.id, {
+          title: guide.title,
+          meta: areas[guide.area],
+          html,
+        });
+        return;
+      }
+      a.openModal(guide.title, html);
       const body = $('modalBody');
       if (body) body.scrollTop = 0;
       $('mmkGuidePurpose')?.focus({ preventScroll: true });
@@ -292,7 +299,10 @@
       const control = event.target;
       if (control.id === 'mmkGuideEdition') {
         const guide = byId.get(control.closest('.mmk-reader')?.dataset.guide);
-        if (guide) $('mmkArticleDetails').innerHTML = articleDetails(guide, control.value);
+        if (guide) {
+          $('mmkArticleDetails').innerHTML = articleDetails(guide, control.value);
+          a.reading?.index();
+        }
       } else if (control.id === 'mmkEdition' || control.id === 'mmkArea') {
         edition = $('mmkEdition').value;
         area = $('mmkArea').value;
@@ -303,6 +313,15 @@
       document.documentElement.classList.toggle('mmk-page-hidden', document.hidden);
     document.addEventListener('visibilitychange', visibility);
     visibility();
+    a.reading?.register('configuration-guide', {
+      group: 'configuration',
+      title: id => byId.get(id)?.title,
+      open(id) {
+        const guide = byId.get(id);
+        if (!guide) throw Error('This guide no longer exists.');
+        openGuide(guide, edition);
+      },
+    });
     return {
       tabs,
       render,
