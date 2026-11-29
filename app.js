@@ -1246,7 +1246,7 @@ function render() {
     (tab === 'knowledge' && hub?.patchKnowledge()) ||
     (tab === 'studio' &&
       !hidden.has('studio.' + hub?.currentTool()) &&
-      (!access || access.can('studio.' + hub.currentTool())) &&
+      (!access || access.can(hub.studioFeature())) &&
       hub?.patchReader()) ||
     (tab === 'notes' && hub?.notes?.patchRender());
   if (!preserved) {
@@ -1335,6 +1335,7 @@ function filteredTasks() {
     );
 }
 const taskSourceDrafts = new WeakMap();
+const parkedTaskDrafts = new WeakMap();
 
 function projectTaskSource(projectId, kind, id) {
   const links = WorkHubTaskProjectItems;
@@ -4220,8 +4221,20 @@ function saveEdit(form) {
   const group = form.dataset.group,
     id = form.dataset.id,
     old = id ? state[group].find(r => r.id === id) : null,
-    r = { id: id || uid() };
+    parked = parkedTaskDrafts.get(form),
+    r = { id: id || parked?.id || uid() };
   if (id && !old) throw Error('The record no longer exists.');
+  if (
+    parked &&
+    (group !== 'tasks' ||
+      id ||
+      !cloud.ready ||
+      parked.owner !== cloud.user?.id ||
+      parked.generation !== cloud.generation ||
+      !access.can('focus', 'run') ||
+      !access.can('tasks', 'create'))
+  )
+    throw Error('Open the parked item again from Focus mode.');
   const draft = taskSourceDrafts.get(form);
   let source;
   if (draft) {
@@ -4442,6 +4455,8 @@ function saveEdit(form) {
     }
     if (old) d[group] = d[group].map(t => (t.id === id ? r : t));
     else {
+      if (parked && d.tasks.some(t => t.id === r.id))
+        throw Error('This interruption already has a task.');
       if (d[group].length >= LIMIT) throw Error('The section is full.');
       d[group].push(r);
     }
@@ -11385,6 +11400,22 @@ hub = WorkHubStudio.install({
       f.dataset.captureOwner = cloud.user?.id || '';
     }
   },
+  openParkedTask(item) {
+    if (
+      !cloud.ready ||
+      !cloud.user ||
+      !access.can('focus', 'run') ||
+      !access.can('tasks', 'create')
+    )
+      throw Error('Task creation is unavailable from Focus mode for this account.');
+    if (state.tasks.some(t => t.id === item.id))
+      throw Error('This interruption already has a task.');
+    editRecord('tasks');
+    const form = $('editForm');
+    form.elements.namedItem('task').value = item.text.replace(/\s+/g, ' ').trim();
+    if (item.text.includes('\n')) form.elements.namedItem('remarks').value = item.text;
+    parkedTaskDrafts.set(form, { id: item.id, owner: cloud.user.id, generation: cloud.generation });
+  },
   syncHealth: () => ({ cacheAvailable: !temporary && !!cloud.lastCache }),
   today,
   validDate,
@@ -11499,7 +11530,7 @@ access = CLOUD_MODE
       tell,
       feature: () =>
         tab === 'studio'
-          ? 'studio.' + hub.currentTool()
+          ? hub.studioFeature()
           : tab === 'specs' && projectView === 'solution'
             ? 'projects.solution'
             : tab,

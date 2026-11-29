@@ -39,7 +39,7 @@
 }
 #focusPanel {
   position: fixed;
-  z-index: 90;
+  z-index: 180;
   box-sizing: border-box;
   overflow: hidden;
   display: flex;
@@ -123,6 +123,35 @@
   overflow: auto;
   overscroll-behavior: contain;
   min-height: 0;
+}
+#focusPanel .fp-interruptions {
+  margin-block: 12px;
+}
+#focusPanel #fpParkText {
+  width: 100%;
+  resize: vertical;
+}
+#focusPanel .fp-park-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-block-start: 6px;
+}
+#focusPanel #fpParkedItems {
+  list-style: none;
+  padding: 0;
+}
+#focusPanel #fpParkedItems li {
+  border-bottom: 1px solid var(--hub-border, #d5dfe9);
+  padding: 5px 0;
+}
+#focusPanel #fpParkedItems p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#focusPanel #fpParkStatus:empty {
+  display: none;
 }
 #focusPanel .fp-intro {
   display: flex;

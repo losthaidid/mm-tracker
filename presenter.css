@@ -434,3 +434,33 @@
   border-radius: 0;
   box-shadow: none;
 }
+.presenter-questions [data-presenter-questions] {
+  display: grid;
+  gap: 9px;
+  padding: 0;
+  list-style: none;
+}
+.presenter-questions textarea {
+  display: block;
+  width: 100%;
+  margin-block: 4px 8px;
+  resize: vertical;
+}
+.presenter-questions [data-presenter-questions][hidden] {
+  display: none;
+}
+.presenter-questions li {
+  overflow-wrap: anywhere;
+  padding-block-end: 8px;
+  border-bottom: 1px solid currentColor;
+}
+.presenter-questions li p {
+  margin-block: 0 4px;
+  white-space: pre-wrap;
+}
+.presenter-questions li .actions {
+  margin-block-start: 6px;
+}
+.presenter-questions [data-question-status]:empty {
+  display: none;
+}

@@ -126,6 +126,8 @@
     actions = ['create', 'edit', 'delete', 'run', 'export'];
   const byId = new Map(features.map(f => [f.id, f]));
   const screens = features.filter(f => f.group === 'Screens');
+  const studioToolFeature = tool =>
+    ['calculator', 'pdf-contents'].includes(tool) ? 'studio' : 'studio.' + tool;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   function preset(mode = 'use') {
     return Object.fromEntries(
@@ -257,6 +259,7 @@
     restoreDerived,
     features,
     screens,
+    studioToolFeature,
     modes,
     actions,
     byId,

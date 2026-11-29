@@ -784,3 +784,35 @@ test('Sentence builder: automatic conditions survive step and scenario edits and
 test('Sentence builder: descriptions are escaped and old saved processes remain unchanged',async t=>{
  const h=hub(t,{processes:[oldProcess()]});const before=JSON.stringify(h.state().workhub.processes);h.ui.sentences.open();const f=h.fill('psBuilderForm',{description:'Review <img src=x onerror=alert(1)> then Close it.'});f.dispatchEvent(new h.window.Event('submit',{bubbles:true,cancelable:true}));await settle();assert.equal(h.document.querySelector('#psResult img'),null);assert.match(h.document.getElementById('psResult').textContent,/<img/);assert.equal(JSON.stringify(h.state().workhub.processes),before);assert.equal(h.writes.length,0);
 });
+
+test('November wishlist: private presentation questions stay on the bookmarked step as playback advances', async t => {
+  const h = await richPresenter(t);
+  const { panel, messages } = h;
+  const menu = panel.querySelector('.presenter-questions').closest('details');
+  menu.open = true;
+  const initial = h.ui.audienceSnapshot().active;
+  const action = name => panel.querySelector('[data-presenter="' + name + '"]').click();
+  action('question-mark');
+  const form = h.document.getElementById('presenterQuestionForm');
+  assert.equal(form.hidden, false);
+  assert.equal(menu.open, true);
+  action('next');
+  await settle();
+  assert.notEqual(h.ui.audienceSnapshot().active, initial);
+  const question = 'Private Q&A note <example>';
+  form.elements.namedItem('question').value = question;
+  form.dispatchEvent(new h.window.Event('submit', {bubbles:true,cancelable:true}));
+  assert.match(panel.querySelector('[data-presenter-questions]').textContent, /Private Q&A note <example>/);
+  action('hold');
+  assert.equal(panel.querySelector('[data-presenter="question-jump"]').disabled, true);
+  action('hold');
+  action('question-jump');
+  await settle();
+  assert.equal(h.ui.audienceSnapshot().active, initial);
+  assert.equal(h.ui.audienceSnapshot().playing, false);
+  assert.doesNotMatch(JSON.stringify(messages), /Private Q&A note|question-jump|question bookmarks/i);
+  assert.doesNotMatch(h.audience.body.textContent, /Private Q&A note|Question bookmarks/i);
+  assert.equal(h.writes.length, 0);
+  action('question-remove');
+  assert.equal(panel.querySelector('[data-presenter-questions]').hidden, true);
+});

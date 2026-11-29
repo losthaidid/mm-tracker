@@ -100,7 +100,10 @@
     if (!action) return null;
     if (action.startsWith('go:')) return [[action.slice(3), 'view']];
     if (action === 'navigate') return [[data.tab, 'view']];
-    if (action === 'tool') return [['studio.' + data.tool, 'view']];
+    if (action === 'tool') {
+      const id = root.WorkHubAccessCatalog.studioToolFeature(data.tool);
+      return [[id, id === 'studio' ? 'run' : 'view']];
+    }
     const item = quick.find(([id]) => id === action);
     if (item)
       return [

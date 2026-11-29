@@ -382,6 +382,20 @@
       timerOwner = '',
       viewTab = 'home',
       themePreview = null;
+    const toolFeature = id => root.WorkHubAccessCatalog?.studioToolFeature(id) || 'studio.' + id;
+    const calculator = root.WorkHubCalculator?.install({
+      owner: () => (a.cloud().ready && a.cloud().user?.id) || '',
+      active: () => viewTab === 'studio' && currentTool === 'calculator',
+      can: a.can,
+    });
+    const pdfContents = root.WorkHubPdfContents?.install({
+      owner: () => (a.cloud().ready && a.cloud().user?.id) || '',
+      active: () => viewTab === 'studio' && currentTool === 'pdf-contents',
+      can: a.can,
+      tell: a.tell,
+      download: a.download,
+    });
+    const sessionSplit = root.WorkHubSessionSplit?.install(a);
     const focusMinutesKey = 'mm-tracker.focus-minutes.v1',
       validFocusMinutes = n => Number.isInteger(n) && n >= 1 && n <= 1440;
     let focusMinutes = 25;
@@ -2127,12 +2141,14 @@
         )
         .join(
           ''
-        )}</div><div class="hub-list">${rows.map(s => `<article class="hub-row hub-session-row" data-session-id="${esc(s.id)}"><div class="hub-session-copy"><strong class="hub-sensitive">${esc(s.title)}</strong><small>${esc(new Date(s.start).toLocaleString())} · ${Math.floor(s.seconds / 3600)}h ${Math.floor((s.seconds % 3600) / 60)}m ${s.seconds % 60}s · ${esc(s.chargeCode) || 'No charge code'}</small>${s.notes ? `<small class="hub-sensitive">${esc(s.notes)}</small>` : ''}<span class="hub-badge">${s.archived ? 'Archived · ' : ''}${s.scheduled ? 'Scheduled' : 'Needs calendar review'}</span></div><div class="actions">${!s.archived && !s.scheduled ? btn('session-retry', 'Schedule', 'data-id="' + esc(s.id) + '"', 'small') : ''}${btn(s.archived ? 'session-restore' : 'session-archive', s.archived ? '↶ Restore' : 'Archive', 'data-id="' + esc(s.id) + '"', 'small')}${btn('session-delete', 'Delete', 'data-id="' + esc(s.id) + '" aria-label="Delete session: ' + esc(s.title) + '"', 'small danger')}</div></article>`).join('') || empty(sessionView === 'archived' ? 'Nothing archived yet' : 'Your work, captured', sessionView === 'archived' ? 'Archived sessions will appear here, ready to restore.' : sessionView === 'all' ? 'Stop a work timer to record a session.' : 'Stop a work timer to record a session, or check your archive.')}</div></section>`;
+        )}</div><div class="hub-list">${rows.map(s => `<article class="hub-row hub-session-row" data-session-id="${esc(s.id)}"><div class="hub-session-copy"><strong class="hub-sensitive">${esc(s.title)}</strong><small>${esc(new Date(s.start).toLocaleString())} · ${Math.floor(s.seconds / 3600)}h ${Math.floor((s.seconds % 3600) / 60)}m ${s.seconds % 60}s · ${esc(s.chargeCode) || 'No charge code'}</small>${s.notes ? `<small class="hub-sensitive">${esc(s.notes)}</small>` : ''}<span class="hub-badge">${s.archived ? 'Archived · ' : ''}${s.scheduled ? 'Scheduled' : 'Needs calendar review'}</span></div><div class="actions">${!s.archived && !s.scheduled ? btn('session-retry', 'Schedule', 'data-id="' + esc(s.id) + '"', 'small') : ''}${sessionSplit?.button(s.id) || ''}${btn(s.archived ? 'session-restore' : 'session-archive', s.archived ? '↶ Restore' : 'Archive', 'data-id="' + esc(s.id) + '"', 'small')}${btn('session-delete', 'Delete', 'data-id="' + esc(s.id) + '" aria-label="Delete session: ' + esc(s.title) + '"', 'small danger')}</div></article>`).join('') || empty(sessionView === 'archived' ? 'Nothing archived yet' : 'Your work, captured', sessionView === 'archived' ? 'Archived sessions will appear here, ready to restore.' : sessionView === 'all' ? 'Stop a work timer to record a session.' : 'Stop a work timer to record a session, or check your archive.')}</div></section>`;
     }
     function studio() {
       const tools = {
         theme: 'Theme studio',
         reader: 'JSON & IDoc Reader',
+        ...(calculator ? { calculator: 'Calculator' } : {}),
+        ...(pdfContents ? { 'pdf-contents': 'PDF tools' } : {}),
         tcodes: 'SAP T-codes',
         tables: 'SAP Tables',
         focus: 'Focus room',
@@ -2143,23 +2159,27 @@
         screenshots: 'Screenshot tools',
       };
       if (!Object.hasOwn(tools, currentTool)) currentTool = 'theme';
-      const available = Object.keys(tools).filter(
-        id =>
+      const available = Object.keys(tools).filter(id => {
+        const feature = toolFeature(id);
+        return (
           !a.state().preferences.hiddenTabs?.includes('studio.' + id) &&
-          (!root.WorkHubCurrentAccess || root.WorkHubCurrentAccess.can('studio.' + id))
-      );
+          (!root.WorkHubCurrentAccess ||
+            root.WorkHubCurrentAccess.can(feature, feature === 'studio' ? 'run' : 'view'))
+        );
+      });
       if (!available.includes(currentTool)) currentTool = available[0] || '';
       if (!currentTool)
         return '<section class="access-empty"><h2>No Studio tools are available</h2><p>Check Screen visibility or ask the Owner to review your access.</p></section>';
       return `<section class="hub">${head('A WORKSPACE WITH PERSONALITY', 'Studio', 'Useful tools. A little play. Everything in its place.')}<div class="hub-toolbar">${Object.entries(
         tools
       )
+        .filter(([id]) => toolFeature(id) !== 'studio' || available.includes(id))
         .map(([id, name]) =>
           btn('tool', name, 'data-tool="' + id + '"', id === currentTool ? 'primary' : '')
         )
         .join(
           ''
-        )}${iconCreator && a.can('studio.theme', 'edit') && a.can('workspace', 'edit') && !a.state().preferences.hiddenTabs.includes('studio.theme') ? '<button type="button" data-ic="open">Icon Creator</button>' : ''}</div>${currentTool === 'reader' ? reader?.render() || '' : currentTool === 'screenshots' ? batchC?.cards() || '' : currentTool === 'theme' ? themeStudio() : currentTool === 'tcodes' ? (purchasingGuide ? purchasingGuide.renderHome(() => tcodes?.render() || '') : tcodes?.render() || '') : currentTool === 'tables' ? sapTables?.render() || '' : currentTool === 'focus' ? `<section class="hub-card">${focusWidget()}${prefs().desk ? desk() : ''}</section>` : currentTool === 'journey' ? `<section class="hub-card">${journey()}</section>` : currentTool === 'scrapbook' ? scrapbook() : currentTool === 'wrap' ? dailySummary() : sessionsView()}</section>`;
+        )}${iconCreator && a.can('studio.theme', 'edit') && a.can('workspace', 'edit') && !a.state().preferences.hiddenTabs.includes('studio.theme') ? '<button type="button" data-ic="open">Icon Creator</button>' : ''}</div>${currentTool === 'calculator' ? calculator.render() : currentTool === 'pdf-contents' ? pdfContents.render() : currentTool === 'reader' ? reader?.render() || '' : currentTool === 'screenshots' ? batchC?.cards() || '' : currentTool === 'theme' ? themeStudio() : currentTool === 'tcodes' ? (purchasingGuide ? purchasingGuide.renderHome(() => tcodes?.render() || '') : tcodes?.render() || '') : currentTool === 'tables' ? sapTables?.render() || '' : currentTool === 'focus' ? `<section class="hub-card">${focusWidget()}${prefs().desk ? desk() : ''}</section>` : currentTool === 'journey' ? `<section class="hub-card">${journey()}</section>` : currentTool === 'scrapbook' ? scrapbook() : currentTool === 'wrap' ? dailySummary() : sessionsView()}</section>`;
     }
     function timerKey() {
       return a.cloud().user ? 'mm-tracker.timer.v1:' + a.cloud().user.id : null;
@@ -2870,6 +2890,7 @@
       ...a,
       timer: () => timerDraft,
       timerEditor,
+      sessionSplitButton: id => sessionSplit?.button(id) || '',
     });
     function commands(query = '') {
       const s = a.state(),
@@ -3162,6 +3183,8 @@
       if (sorting && !sorting.source.isConnected) clearSort();
       if (tab !== 'processhub') clearTimeout(walkTimer);
       viewTab = tab;
+      calculator?.sync();
+      pdfContents?.sync();
       mmKnowledge?.sync();
       mmKnowledge?.mount();
       knowledgeGarden?.sync();
@@ -3806,6 +3829,10 @@
       }
       if (action === 'session-delete') {
         await remove('sessions', id);
+        return;
+      }
+      if (action === 'session-split') {
+        sessionSplit?.open(id);
         return;
       }
       if (action === 'session-retry') {
@@ -4701,6 +4728,9 @@
       pause: pauseFocus,
       end: endFocus,
       reset: endFocus,
+      parkedTaskExists: id => a.state().tasks.some(t => t.id === id),
+      canCreateParkedTask: () => a.can('tasks', 'create'),
+      openParkedTask: a.openParkedTask,
       soundscape: () => soundscape,
       tell: a.tell,
     });
@@ -4915,6 +4945,7 @@
         currentTool = value;
       },
       currentTool: () => currentTool,
+      studioFeature: () => toolFeature(currentTool),
       refreshTheme: applyTheme,
     };
   }

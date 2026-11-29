@@ -6988,3 +6988,156 @@ test('SAP MM 101: a 3,000-chapter index paginates, filters and can be reorganize
   assert.equal(Object.keys(model.knowledgeChapters).length,3000);
   assert.ok(Object.values(model.knowledgeChapters).every(c=>c.folderId==='sap-mm-101' && !('body' in c)));
 });
+
+test('November wishlist: Studio calculator keeps a named worksheet in the signed-in browser', async t => {
+  const {api, document, window, db} = await app(t);
+  api.showTab('studio');
+  document.querySelector('[data-tool="calculator"]').click();
+  const input = (id, value) => {
+    const field = document.getElementById(id);
+    field.value = value;
+    field.dispatchEvent(new window.Event('input', {bubbles:true}));
+  };
+  const notes = 'distance = 240 km\nrate = RM0.6/km\ndistance * rate\nsolve(x * 1.2 = 180, x)';
+  input('calcSource', notes);
+  input('calcName', 'Work calculations');
+  assert.deepEqual([...document.querySelectorAll('#calcResults strong')].slice(-2).map(e => e.textContent), ['RM 144.00', '150']);
+  document.querySelector('[data-calc="keep"]').click();
+  assert.match(document.getElementById('calcStatus').textContent, /saved/);
+  const id = document.getElementById('calcSaved').value;
+  assert.ok(id);
+  document.querySelector('[data-calc="new"]').click();
+  await settle();
+  assert.equal(document.getElementById('calcSource').value, '');
+  const saved = document.getElementById('calcSaved');
+  saved.value = id;
+  saved.dispatchEvent(new window.Event('change', {bubbles:true}));
+  await settle();
+  assert.equal(document.getElementById('calcSource').value, notes);
+  assert.equal(db.calls.length, 0);
+  api.cloud.user = {id:'other-calculator-account'};
+  await api.access.load(api.cloud.user);
+  api.showTab('studio');
+  assert.equal(document.getElementById('calcSource').value, '');
+  assert.equal(document.getElementById('calcSaved').options.length, 1);
+});
+
+test('November wishlist: stopwatch split preserves the pause and attributes the final interval to a subtask', async t => {
+  const {api, document, window} = await app(t);
+  api.editRecord('tasks');
+  fill(document.getElementById('editForm'), {task:'Follow-up task'});
+  api.saveEdit(document.getElementById('editForm'));
+  const task = api.state().tasks.at(-1);
+  api.editTaskSub(task.id);
+  fill(document.getElementById('taskSubForm'), {title:'Discuss evidence'});
+  api.saveTaskSub(document.getElementById('taskSubForm'));
+  const child = api.state().tasks.at(-1).subTasks[0];
+  const source = {
+    id:'session-to-split', title:'Original work', kind:'custom', linkId:'', projectId:'',
+    start:'2026-11-18T02:00:00.000Z', end:'2026-11-18T03:50:00.000Z', seconds:5400,
+    intervals:[
+      {start:'2026-11-18T02:00:00.000Z', end:'2026-11-18T03:00:00.000Z'},
+      {start:'2026-11-18T03:20:00.000Z', end:'2026-11-18T03:50:00.000Z'},
+    ],
+    notes:'Keep original notes', chargeCode:'', scheduled:true, scheduleVersion:1,
+  };
+  api.mutate(d => d.workhub.sessions.push(source));
+  api.hub.setTool('sessions');
+  api.showTab('studio');
+  document.querySelector('[data-hub="session-split"]').click();
+  await settle();
+  const form = document.getElementById('workSessionSplit');
+  assert.match(form.querySelector('#sessionSplitPreview').textContent, /1h.*30m/);
+  const record = form.elements.namedItem('linkId');
+  record.value = task.id;
+  record.dispatchEvent(new window.Event('change', {bubbles:true}));
+  form.elements.namedItem('subTaskId').value = child.id;
+  form.elements.namedItem('notes').value = 'Second part only';
+  form.dispatchEvent(new window.Event('submit', {bubbles:true, cancelable:true}));
+  await settle();
+  const [first, second] = api.state().workhub.sessions;
+  assert.equal(first.id, source.id);
+  assert.equal(first.seconds, 3600);
+  assert.equal(first.notes, source.notes);
+  assert.deepEqual(copy(first.intervals), [source.intervals[0]]);
+  assert.equal(second.seconds, 1800);
+  assert.equal(second.linkId, task.id);
+  assert.equal(second.subTaskId, child.id);
+  assert.equal(second.notes, 'Second part only');
+  assert.deepEqual(copy(second.intervals), [source.intervals[1]]);
+  assert.equal(first.seconds + second.seconds, source.seconds);
+  assert.equal(document.querySelectorAll('[data-session-id]').length, 2);
+});
+
+test('November wishlist: Focus captures notes privately and leaves them available until their task is saved', async t => {
+  const {api, document, window, db} = await app(t);
+  api.showTab('home');
+  document.getElementById('focusModeButton').click();
+  const focusForm = document.getElementById('fpFocusForm');
+  focusForm.dispatchEvent(new window.Event('submit', {bubbles:true,cancelable:true}));
+  const panel = document.getElementById('focusPanel');
+  const capture = () => panel.querySelector('[data-focus="park"]').click();
+  capture();
+  const park = document.getElementById('fpParkForm');
+  park.elements.namedItem('text').value = 'Check the test evidence';
+  park.dispatchEvent(new window.Event('submit', {bubbles:true,cancelable:true}));
+  assert.equal(panel.dataset.running, 'true');
+  assert.equal(document.getElementById('fpParked').hidden, true);
+  assert.equal(db.calls.length, 0);
+  capture();
+  park.elements.namedItem('text').value = 'Finish typing after the timer ends';
+  panel.querySelector('[data-focus="end"]').click();
+  assert.equal(panel.dataset.running, 'false');
+  assert.equal(park.hidden, false);
+  park.dispatchEvent(new window.Event('submit', {bubbles:true,cancelable:true}));
+  const items = document.getElementById('fpParkedItems');
+  assert.equal(items.children.length, 2);
+  items.querySelector('[data-focus="create-parked"]').click();
+  await settle();
+  let task = document.getElementById('editForm');
+  assert.equal(task.elements.namedItem('task').value, 'Check the test evidence');
+  api.closeModal();
+  assert.equal(items.children.length, 2);
+  items.querySelector('[data-focus="create-parked"]').click();
+  await settle();
+  task = document.getElementById('editForm');
+  api.saveEdit(task);
+  assert.equal(api.state().tasks.at(-1).task, 'Check the test evidence');
+  assert.equal(items.children.length, 1);
+  assert.match(items.textContent, /Finish typing after/);
+  items.querySelector('[data-focus="remove-parked"]').click();
+  await settle();
+  assert.equal(document.getElementById('fpParked').hidden, true);
+});
+
+test('November wishlist: splitting a legacy tracked booking replaces its old calendar block without touching plans', async t => {
+  const {api, document, window} = await app(t);
+  api.mutate(d => {
+    d.workhub.sessions.push({
+      id:'legacy-stopwatch', title:'Legacy stopwatch', kind:'custom', linkId:'', projectId:'',
+      start:'2026-11-18T00:00:00.000Z',end:'2026-11-18T01:30:00.000Z',seconds:5400,
+      notes:'',chargeCode:'',scheduled:true,
+    });
+    d.schedule.push({
+      date:'2026-11-18',time:'08:00',endTime:'09:00',text:'Legacy stopwatch',kind:'custom',
+      activity:'',location:'',linkId:'',bookingId:'legacy-one',planId:'',sessionId:'legacy-stopwatch',
+    },{
+      date:'2026-11-18',time:'10:00',endTime:'10:30',text:'Independent work plan',kind:'custom',
+      activity:'',location:'',linkId:'',bookingId:'plan-one',planId:'',
+    });
+  });
+  api.hub.setTool('sessions');
+  api.showTab('studio');
+  document.querySelector('[data-session-id="legacy-stopwatch"] [data-hub="session-split"]').click();
+  const f = document.getElementById('workSessionSplit');
+  const select = f.elements.namedItem('kind');
+  select.value = 'custom';
+  select.dispatchEvent(new window.Event('change', {bubbles:true}));
+  f.elements.namedItem('title').value = 'Other actual work';
+  f.dispatchEvent(new window.Event('submit', {bubbles:true,cancelable:true}));
+  await settle();
+  assert.deepEqual(copy(api.state().schedule.map(row=>row.bookingId)), ['plan-one']);
+  const saved = window.WorkHubScheduleEngine.sessions(api.state());
+  assert.deepEqual(copy(saved.map(row=>[row.title,row.seconds])), [['Legacy stopwatch',3600],['Other actual work',1800]]);
+  assert.equal(saved[0].end, saved[1].start);
+});

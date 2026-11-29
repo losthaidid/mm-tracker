@@ -168,10 +168,14 @@
       dialog.querySelector('[data-fp-prev]').disabled = page <= 1;
       dialog.querySelector('[data-fp-next]').disabled = page >= book.numPages;
     }
-    async function open(file, read) {
+    async function open(file, read, { initialPage = 1 } = {}) {
       sync();
       if (!a.valid())
-        throw Error('Connect the owning Google account and check Files export access to preview.');
+        throw Error(
+          a.local
+            ? 'The local PDF preview is unavailable.'
+            : 'Connect the owning Google account and check Files export access to preview.'
+        );
       if (!supported(file)) throw Error('Preview is available for PDF, PNG, JPEG, WebP and GIF.');
       close();
       const c = context(),
@@ -184,9 +188,14 @@
       dialog = document.createElement('dialog');
       dialog.id = 'workhubFilePreview';
       dialog.className = 'fp-dialog';
-      dialog.dataset.accessFeature = 'files';
+      dialog.dataset.accessFeature = a.local ? 'studio' : 'files';
       dialog.setAttribute('aria-labelledby', 'fpTitle');
-      dialog.innerHTML = `<header class="fp-header"><div><span class="hub-kicker">FILE PREVIEW · ORIGINAL IN DRIVE</span><h2 id="fpTitle">${esc(file.name)}</h2></div><button type="button" data-fp-close aria-label="Close file preview">Close</button></header><div class="fp-toolbar" data-fp-toolbar hidden><button type="button" data-fp-prev>Previous page</button><label>Page <input type="number" data-fp-page min="1" value="1" aria-label="PDF page"></label><button type="button" data-fp-next>Next page</button><label>Size<select data-fp-zoom aria-label="PDF preview size"><option value="1">Fit page</option><option value="1.5">Larger</option></select></label></div><p data-fp-status role="status">Loading your file securely from Drive…</p><div class="fp-content" data-fp-content></div><footer class="fp-footer"><span>Preview only · file contents are unchanged</span><div class="actions"><button type="button" data-fp-retry hidden>Try again</button><a href="${esc(E.url(file.webViewLink))}" target="_blank" rel="noopener noreferrer">Open in Google Drive</a></div></footer>`;
+      const label = a.local ? 'PDF PREVIEW' : 'FILE PREVIEW · ORIGINAL IN DRIVE';
+      const starting = a.local ? 'Opening this PDF…' : 'Loading your file securely from Drive…';
+      const driveLink = a.local
+        ? ''
+        : `<a href="${esc(E.url(file.webViewLink))}" target="_blank" rel="noopener noreferrer">Open in Google Drive</a>`;
+      dialog.innerHTML = `<header class="fp-header"><div><span class="hub-kicker">${label}</span><h2 id="fpTitle">${esc(file.name)}</h2></div><button type="button" data-fp-close aria-label="Close file preview">Close</button></header><div class="fp-toolbar" data-fp-toolbar hidden><button type="button" data-fp-prev>Previous page</button><label>Page <input type="number" data-fp-page min="1" value="1" aria-label="PDF page"></label><button type="button" data-fp-next>Next page</button><label>Size<select data-fp-zoom aria-label="PDF preview size"><option value="1">Fit page</option><option value="1.5">Larger</option></select></label></div><p data-fp-status role="status">${starting}</p><div class="fp-content" data-fp-content></div><footer class="fp-footer"><span>Preview only · file contents are unchanged</span><div class="actions"><button type="button" data-fp-retry hidden>Try again</button>${driveLink}</div></footer>`;
       (document.fullscreenElement || document.body).append(dialog);
       dialog.showModal();
       dialog.addEventListener('keydown', e => e.stopPropagation());
@@ -206,12 +215,15 @@
         if (dialog && valid(c) && token === epoch) {
           dialog.querySelector('[data-fp-status]').textContent =
             e.name === 'PasswordException'
-              ? 'This PDF needs a password. Open it in Google Drive.'
+              ? a.local
+                ? 'Choose an unlocked copy of this PDF.'
+                : 'This PDF needs a password. Open it in Google Drive.'
               : e.message;
           dialog.querySelector('[data-fp-retry]').hidden = false;
         }
       };
-      dialog.querySelector('[data-fp-retry]').onclick = () => void open(file, read).catch(a.tell);
+      dialog.querySelector('[data-fp-retry]').onclick = () =>
+        void open(file, read, { initialPage }).catch(a.tell);
       dialog.querySelector('[data-fp-prev]').onclick = () => {
         if (page > 1) {
           page--;
@@ -253,6 +265,7 @@
           if (!dialog || !valid(c) || token !== epoch) return;
           if (pdf.numPages > 1000)
             throw Error('This PDF exceeds the 1,000-page preview limit. Open it in Drive.');
+          page = Math.max(1, Math.min(Number(initialPage) || 1, pdf.numPages));
           dialog.querySelector('[data-fp-toolbar]').hidden = false;
           dialog.querySelector('[data-fp-page]').max = pdf.numPages;
           await paintPage(c, token);

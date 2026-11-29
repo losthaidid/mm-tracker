@@ -102,6 +102,7 @@
     const canvasTools = panel.querySelector('.presenter-canvas-tools'),
       opts = panel.querySelector('.presenter-screen-options'),
       walk = panel.querySelector('.presenter-controls'),
+      questions = panel.querySelector('.presenter-questions'),
       notes = panel.querySelector('.presenter-notes'),
       display = panel.querySelector('.presenter-display-actions'),
       status = panel.querySelector('[data-presenter-status]');
@@ -122,7 +123,8 @@
       menu('✦ Tools', [ink, text]),
       menu('＋ Steps', [types, quick]),
       menu('▷ Playback', [walk]),
-      menu('◉ View & notes', [opts, notes, display, status])
+      menu('◉ View & notes', [opts, notes, display, status]),
+      ...(questions ? [menu('Questions', [questions])] : [])
     );
     const notice = doc.createElement('p');
     notice.className = 'pc-notice';
@@ -942,7 +944,11 @@
             commit(next, before);
             if (old !== 'update-text') selected = '';
             collapse();
-          } else if (!['screens', 'close-panel'].includes(old)) collapse();
+          } else if (
+            !['screens', 'close-panel'].includes(old) &&
+            (!old?.startsWith('question-') || old === 'question-jump')
+          )
+            collapse();
         } catch (err) {
           notify(err.message);
         }

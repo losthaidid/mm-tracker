@@ -1,0 +1,148 @@
+.extra-studio-tool {
+  display: grid;
+  gap: 12px;
+  max-width: 72rem;
+}
+.extra-studio-tool h3,
+.extra-studio-tool h4,
+.extra-studio-tool p {
+  margin: 0;
+}
+.extra-tool-head,
+.extra-tool-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.extra-tool-head {
+  justify-content: space-between;
+}
+.extra-tool-toolbar label {
+  margin: 0;
+}
+.extra-tool-toolbar input:not([type='checkbox']),
+.extra-tool-toolbar select {
+  width: min(19rem, 100%);
+}
+.extra-tool-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.extra-tool-check input {
+  width: auto;
+  margin: 0;
+}
+.extra-tool-status:empty {
+  display: none;
+}
+.extra-tool-status {
+  color: var(--hub-muted, #465b75);
+}
+.calc-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.84fr);
+  gap: 16px;
+  align-items: stretch;
+}
+#calcSource {
+  width: 100%;
+  min-height: 14rem;
+  padding: 12px;
+  line-height: 1.5;
+  font-family: ui-monospace, Consolas, monospace;
+  resize: vertical;
+}
+.calc-output {
+  background: var(--hub-surface-soft, #f4f7fb);
+  border: 1px solid var(--hub-border, #d5dfe9);
+  border-radius: 12px;
+  padding: 14px;
+}
+.calc-output h4,
+.calc-output > div > p {
+  margin-bottom: 8px;
+}
+.calc-results {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 23rem;
+  overflow: auto;
+}
+.calc-results li {
+  display: grid;
+  grid-template-columns: 3.15rem minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--hub-border, #d5dfe9);
+}
+.calc-line,
+.calc-expression {
+  color: var(--hub-muted, #465b75);
+  font-size: 0.86rem;
+}
+.calc-expression,
+.calc-results strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.calc-error {
+  color: var(--hub-danger, #a42739);
+}
+.calc-help {
+  margin-block-end: 0;
+}
+.calc-help li {
+  margin-block: 5px;
+}
+.pdf-contents-list {
+  display: grid;
+  gap: 8px;
+  margin-block: 8px 12px;
+}
+.pdf-contents-row {
+  display: grid;
+  grid-template-columns: minmax(11rem, 1.5fr) minmax(7rem, 0.4fr) auto auto;
+  align-items: end;
+  gap: 8px;
+  border: 1px solid var(--hub-border, #d5dfe9);
+  border-radius: 12px;
+  padding: 10px;
+}
+.pdf-contents-row label {
+  margin: 0;
+}
+#pdfContentsControls > .extra-tool-toolbar + .extra-tool-toolbar {
+  margin-block-start: 12px;
+}
+.session-split-duration {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+  padding: 8px;
+  border: 1px solid var(--hub-border, #d5dfe9);
+  border-radius: 8px;
+}
+.session-split-duration label {
+  margin: 0;
+}
+#sessionSplitPreview {
+  font-weight: 600;
+}
+@media (max-width: 650px) {
+  .calc-workspace {
+    grid-template-columns: 1fr;
+  }
+  .pdf-contents-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .pdf-contents-row label:first-child {
+    grid-column: 1 / -1;
+  }
+}

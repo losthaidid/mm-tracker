@@ -3687,6 +3687,30 @@
       command(action, value) {
         guard(owner);
         if (draft || editing) throw Error('Save or cancel your changes before presenting.');
+        if (action === 'question-step') {
+          const saved =
+            value.processId === '__demo__'
+              ? demo
+              : library().find(p => p.id === value.processId && !p.archived);
+          if (
+            !saved?.steps.some(step => step.id === value.stepId) ||
+            !saved.scenarios.some(scenario => scenario.id === value.scenarioId)
+          )
+            throw Error('This bookmarked step or scenario is no longer available.');
+          if (processId !== value.processId || scenarioId !== value.scenarioId) {
+            archived = false;
+            processId = value.processId;
+            scenarioId = value.scenarioId;
+            overrides = {};
+            routeChoices = {};
+            route = null;
+            lastModel = '';
+            paused = true;
+            a.render();
+          }
+          action = 'step';
+          value = value.stepId;
+        }
         if (action === 'process' || action === 'scenario') {
           if (action === 'process') {
             processId = value;

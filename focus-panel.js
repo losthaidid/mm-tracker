@@ -56,6 +56,29 @@
       last = '',
       taskSignature = '',
       generation = 0;
+    let parked = [],
+      parkedSignature = '';
+    const parkedKey = () => 'workhub.focus-parked.v1:' + encodeURIComponent(owner);
+    function readParked() {
+      try {
+        const items = JSON.parse(root.localStorage.getItem(parkedKey()) || '[]');
+        if (Array.isArray(items))
+          parked = items
+            .filter(
+              item =>
+                typeof item?.id === 'string' &&
+                /^focus-[\w-]{12,64}$/.test(item.id) &&
+                typeof item.text === 'string' &&
+                item.text.trim() &&
+                item.text.length <= 500
+            )
+            .slice(0, 100);
+      } catch {}
+    }
+    function writeParked(next) {
+      root.localStorage.setItem(parkedKey(), JSON.stringify(next));
+      parked = next;
+    }
     try {
       const p = JSON.parse(localStorage.getItem(STORE) || 'null');
       if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
@@ -95,6 +118,9 @@
         generation++;
         opened = false;
         last = taskSignature = '';
+        parked = [];
+        parkedSignature = '';
+        if (owner) readParked();
         drag = null;
         $('focusPanel')?.remove();
         if (prior) {
@@ -190,7 +216,11 @@
         '<span>Start focus</span></button>' +
         button('pause', art('pause', 14) + '<span>Pause</span>', 'id="fpPause" hidden') +
         button('end', 'End', 'id="fpEnd" hidden', 'fp-quiet') +
-        '</div></form><section class="fp-audio"><div class="fp-audio-heading"><h3>Your little soundtrack</h3>' +
+        '</div></form><section id="fpInterruptions" class="fp-interruptions" hidden>' +
+        '<button type="button" data-focus="park" class="fp-button fp-soft" aria-expanded="false" aria-controls="fpParkForm">Park an interruption</button>' +
+        '<form id="fpParkForm" hidden><label for="fpParkText">Thought or request</label><textarea id="fpParkText" name="text" maxlength="500" rows="2" required></textarea><div class="fp-park-actions"><button type="submit" class="fp-button fp-primary">Park for later</button><button type="button" class="fp-button fp-quiet" data-focus="cancel-park">Cancel</button></div></form>' +
+        '<section id="fpParked" hidden aria-labelledby="fpParkedTitle"><h3 id="fpParkedTitle">Parked interruptions</h3><ul id="fpParkedItems"></ul></section><p id="fpParkStatus" class="fp-audio-status" role="status"></p>' +
+        '</section><section class="fp-audio"><div class="fp-audio-heading"><h3>Your little soundtrack</h3>' +
         button('quiet', 'Stop audio', '', 'fp-text') +
         '</div><div id="fpSoundPane"><label class="fp-wide-label">Set the scene<select id="fpPreset"><option value="">Your saved mix</option>' +
         root.WorkHubSoundscape.presetChoices
@@ -273,6 +303,25 @@
       if (!el) return;
       const s = a.focus(),
         signature = JSON.stringify([s.active, s.paused, s.minutes, s.title, s.start]);
+      const parkButton = el.querySelector('[data-focus="park"]');
+      parkButton.hidden = !s.active;
+      const capturing = !$('fpParkForm').hidden;
+      const saved = s.active ? [] : parked.filter(row => !a.parkedTaskExists?.(row.id));
+      const canCreate = a.canCreateParkedTask?.();
+      const parkKey = JSON.stringify([saved, canCreate]);
+      if (force || parkKey !== parkedSignature) {
+        parkedSignature = parkKey;
+        $('fpParkedItems').innerHTML = saved
+          .map(
+            row =>
+              `<li><p class="hub-sensitive">${esc(row.text)}</p><div class="fp-park-actions">
+          ${canCreate ? button('create-parked', 'Create task', 'data-id="' + esc(row.id) + '"', 'fp-primary') : ''}
+          ${button('remove-parked', 'Dismiss', 'data-id="' + esc(row.id) + '"', 'fp-text')}</div></li>`
+          )
+          .join('');
+      }
+      $('fpParked').hidden = !saved.length;
+      $('fpInterruptions').hidden = !s.active && !saved.length && !capturing;
       if (force || signature !== last) {
         last = signature;
         $('fpMinutes').value = s.minutes;
@@ -368,6 +417,38 @@
       toolbar();
       $('focusModeButton')?.focus({ preventScroll: true });
     }
+    function setCapture(open) {
+      const form = $('fpParkForm');
+      form.hidden = !open;
+      form.dataset.owner = open ? owner : '';
+      $('focusPanel')
+        .querySelector('[data-focus="park"]')
+        .setAttribute('aria-expanded', String(open));
+      if (open) $('fpParkText').focus();
+    }
+    function park(form) {
+      ensure();
+      if (!owner || owner !== a.owner() || form.dataset.owner !== owner)
+        throw Error('Open the interruption form during a focus session first.');
+      const text = form.elements.namedItem('text').value.trim();
+      if (!text) throw Error('Enter a thought or request.');
+      readParked();
+      const review = parked.filter(row => !a.parkedTaskExists?.(row.id));
+      if (review.length >= 100) throw Error('Review some parked items before adding more.');
+      writeParked([
+        ...review,
+        { id: 'focus-' + root.crypto.randomUUID(), text: text.slice(0, 500) },
+      ]);
+      form.reset();
+      setCapture(false);
+      $('fpParkStatus').textContent = a.focus().active
+        ? 'Parked for review after focus.'
+        : 'Interruption parked.';
+      refresh();
+      layout();
+      if (a.focus().active) $('focusPanel').querySelector('[data-focus="park"]').focus();
+      else $('fpParkedItems').querySelector('button')?.focus();
+    }
     async function handle(el) {
       ensure();
       const action = el.dataset.focus;
@@ -380,6 +461,28 @@
         return;
       }
       if (action === 'drag') return;
+      if (action === 'park' || action === 'cancel-park') {
+        if (action === 'park' && !a.focus().active) return;
+        setCapture(action === 'park' && $('fpParkForm').hidden);
+        if (action === 'cancel-park') $('focusPanel').querySelector('[data-focus="park"]').focus();
+        layout();
+        return;
+      }
+      if (action === 'create-parked' || action === 'remove-parked') {
+        if (a.focus().active || !owner || owner !== a.owner()) return;
+        readParked();
+        const item = parked.find(row => row.id === el.dataset.id);
+        if (!item || a.parkedTaskExists?.(item.id)) return;
+        if (action === 'create-parked') {
+          if (!a.canCreateParkedTask?.()) throw Error('Your account cannot create tasks.');
+          a.openParkedTask(item);
+        } else {
+          writeParked(parked.filter(row => row.id !== item.id));
+          refresh();
+          layout();
+        }
+        return;
+      }
       if (action === 'minimize') {
         minimized = !minimized;
         $('focusPanel').querySelector('[data-focus="minimize"]').innerHTML = art(
@@ -425,6 +528,15 @@
       void handle(el).catch(err => a.tell(err.message, true));
     });
     document.addEventListener('submit', e => {
+      if (e.target.id === 'fpParkForm') {
+        e.preventDefault();
+        try {
+          park(e.target);
+        } catch (error) {
+          a.tell(error.message, true);
+        }
+        return;
+      }
       if (e.target.id !== 'fpFocusForm') return;
       e.preventDefault();
       try {
@@ -435,6 +547,12 @@
         layout();
       } catch (err) {
         a.tell(err.message, true);
+      }
+    });
+    root.addEventListener('storage', event => {
+      if (owner && event.key === parkedKey()) {
+        readParked();
+        refresh();
       }
     });
     document.addEventListener('input', e => {

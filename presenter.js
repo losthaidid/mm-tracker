@@ -28,6 +28,8 @@
       markFrame = 0,
       sceneKey = '',
       infoKey = '';
+    let questions = [],
+      questionDraft = null;
     let laser = null,
       laserFrame = 0,
       textDraft = '',
@@ -190,6 +192,7 @@
     }
     function closePanel() {
       clearLaser();
+      questionDraft = null;
       tool = 'move';
       document.body.classList.remove('pc-presenting');
       canvasUI?.destroy();
@@ -223,6 +226,8 @@
       cover = false;
       held = null;
       breakSession = null;
+      questions = [];
+      questionDraft = null;
       marks = [];
       sceneKey = '';
       infoKey = '';
@@ -346,6 +351,11 @@
         info.notes || 'No private notes maintained for this process.';
       panel.querySelector('[data-presenter-step]').textContent =
         state.detail?.title || 'Route complete';
+      const bookmark = panel.querySelector('[data-presenter="question-mark"]');
+      if (bookmark)
+        bookmark.disabled = !state.active || !!(held || cover || breakSession || questionDraft);
+      for (const jump of panel.querySelectorAll('[data-presenter="question-jump"]'))
+        jump.disabled = !!(held || cover || breakSession);
       panel.querySelector('[name="interactive"]').checked = info.interactive;
       for (const button of panel.querySelectorAll('[data-presenter="play"]'))
         button.textContent = info.paused ? 'Play' : 'Pause';
@@ -455,6 +465,58 @@
         a.tell?.(connectionError);
       }
     }
+    function mountQuestions() {
+      const box = document.createElement('section');
+      box.className = 'presenter-questions';
+      box.innerHTML = `<h3>Question bookmarks</h3><button type="button" data-presenter="question-mark" aria-controls="presenterQuestionForm">Bookmark current step</button>
+        <form id="presenterQuestionForm" hidden><p data-question-step></p><label>Question<textarea name="question" rows="2" maxlength="500" required></textarea></label>
+        <div class="actions"><button type="submit">Save question</button><button type="button" data-presenter="question-cancel">Cancel</button></div></form>
+        <ul data-presenter-questions hidden></ul><p data-question-status role="status"></p>`;
+      panel.querySelector('.presenter-controls section').after(box);
+      box.querySelector('form').addEventListener('submit', event => {
+        event.preventDefault();
+        if (!live() || !questionDraft) return;
+        const question = event.target.elements.namedItem('question').value.trim();
+        if (!question) return;
+        if (questions.length >= 100) {
+          questionStatus('Remove a bookmark before adding another.');
+          return;
+        }
+        questions.push({
+          ...questionDraft,
+          id: root.crypto.randomUUID(),
+          question: question.slice(0, 500),
+        });
+        finishQuestion();
+        paintQuestions();
+        questionStatus('Question bookmarked.');
+      });
+      paintQuestions();
+    }
+    function questionStatus(message) {
+      const status = panel?.querySelector('[data-question-status]');
+      if (status) status.textContent = message;
+    }
+    function finishQuestion() {
+      questionDraft = null;
+      const form = panel.querySelector('#presenterQuestionForm');
+      form.reset();
+      form.hidden = true;
+      updateControls();
+      panel.querySelector('[data-presenter="question-mark"]').focus({ preventScroll: true });
+    }
+    function paintQuestions() {
+      const list = panel.querySelector('[data-presenter-questions]');
+      list.hidden = !questions.length;
+      list.innerHTML = questions
+        .map(
+          q => `<li><p>${esc(q.question)}</p><small>${esc(q.processName)} · ${esc(q.stepTitle)}</small>
+        <div class="actions"><button type="button" data-presenter="question-jump" data-value="${esc(q.id)}">Go to step</button>
+        <button type="button" data-presenter="question-remove" data-value="${esc(q.id)}">Remove</button></div></li>`
+        )
+        .join('');
+      updateControls();
+    }
     function open() {
       if (!a.ready() || !a.owner()) return;
       if (
@@ -487,6 +549,7 @@
             ''
           )}</div><label class="presenter-check"><input name="interactive" type="checkbox">Ask me at decision steps</label><div class="presenter-choices" data-presenter-choices></div></section><section><h3>A break for your audience</h3><p>Silent presentation countdown. Your personal break and focus timers are unchanged.</p><form id="presenterBreakForm"><label>Your message<textarea name="message" maxlength="240" required placeholder="We’ll continue in a moment…"></textarea></label><div class="presenter-break-fields"><label>Minutes<input name="minutes" type="number" min="1" max="180" value="5" step="1" required></label><label>Scenery<select name="scene"><option value="coast">Coastal dawn</option><option value="mountains">Mountain dusk</option><option value="stars">Night sky</option></select></label></div><label>When finished<input name="completeMessage" maxlength="120" value="Ready to continue"></label><button type="submit">Show break on audience screen</button></form><div class="actions"><button type="button" data-presenter="break-pause" hidden>Pause countdown</button><button type="button" data-presenter="break-end" hidden>Return to process</button></div></section><button class="presenter-end" type="button" data-presenter="end">End presentation &amp; close audience</button></aside></div>`;
         document.body.append(panel);
+        mountQuestions();
         panel.showModal();
         const host = panel.querySelector('.presenter-preview');
         preview = root.WorkHubAudienceView.create(host);
@@ -846,7 +909,44 @@
     }
     async function action(name, value) {
       if (!live()) return;
-      if (name === 'screens') {
+      if (name === 'question-mark') {
+        if (held || cover || breakSession || questionDraft) return;
+        const state = a.snapshot(),
+          info = a.privateInfo();
+        if (!state.active) return;
+        questionDraft = {
+          processId: info.processId,
+          scenarioId: info.scenarioId,
+          processName: state.title || 'Process',
+          stepId: state.active,
+          stepTitle: state.detail?.title || 'Process step',
+        };
+        const form = panel.querySelector('#presenterQuestionForm');
+        form.querySelector('[data-question-step]').textContent = questionDraft.stepTitle;
+        form.hidden = false;
+        form.elements.namedItem('question').focus();
+        questionStatus('');
+        updateControls();
+        return;
+      } else if (name === 'question-cancel') {
+        finishQuestion();
+        questionStatus('');
+        return;
+      } else if (name === 'question-remove') {
+        questions = questions.filter(q => q.id !== value);
+        paintQuestions();
+        questionStatus('Bookmark removed.');
+        return;
+      } else if (name === 'question-jump') {
+        const question = questions.find(q => q.id === value);
+        if (!question || held || cover || breakSession) return;
+        await a.command('question-step', {
+          processId: question.processId,
+          scenarioId: question.scenarioId,
+          stepId: question.stepId,
+        });
+        questionStatus('Showing the bookmarked step.');
+      } else if (name === 'screens') {
         const current = panel;
         if ((await a.screens?.discover()) && panel === current && live()) {
           const picker = panel.querySelector('.presentation-screen-picker');
