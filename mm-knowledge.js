@@ -144,6 +144,9 @@
     const mayRead = () => a.ready() && a.canView();
     const selected = () => mode !== 'notes' && mayRead();
     const referenceSelected = () => mode === 'reference' && mayRead();
+    const screenFields = root.WorkHubMmScreenFields?.install({
+      active: () => mode === 'screen-fields' && a.active() && mayRead(),
+    });
     const english = root.WorkHubEnglishCoach?.install({
       active: () => mode === 'english' && a.active() && mayRead(),
       canExport: () => a.can?.('knowledge', 'export') ?? true,
@@ -169,6 +172,7 @@
         mode = 'notes';
         query = edition = area = '';
         terms?.reset();
+        screenFields?.reset();
       }
       if (!a.active() && document.querySelector('#modal[open] .mmk-reader')) a.closeModal();
       terms?.sync();
@@ -181,6 +185,7 @@
       return `<div class="mmk-tabs" role="group" aria-label="Knowledge section" data-access-feature="knowledge">${[
         ['notes', 'Knowledge notes'],
         ['reference', 'MM Configuration'],
+        ...(screenFields ? [['screen-fields', 'SAP MM Screen Fields']] : []),
         ...(terms ? [['terms', 'Transaction Keys & Account Modifiers']] : []),
         ...(english ? [['english', 'English Coach']] : []),
       ]
@@ -205,6 +210,7 @@
     function render() {
       const switcher = tabs();
       if (!selected()) return '';
+      if (mode === 'screen-fields') return switcher + screenFields.render();
       if (mode === 'terms') return switcher + terms.render();
       if (mode === 'english') return switcher + english.render();
       const results = search(query, edition, area);
@@ -267,6 +273,7 @@
           ![
             'notes',
             'reference',
+            ...(screenFields ? ['screen-fields'] : []),
             ...(terms ? ['terms'] : []),
             ...(english ? ['english'] : []),
           ].includes(next) ||
@@ -326,7 +333,10 @@
       tabs,
       render,
       sync,
-      mount: () => english?.mount(),
+      mount() {
+        english?.mount();
+        if (mode === 'screen-fields' && mayRead()) screenFields?.mount();
+      },
       showNotebook() {
         if (mode === 'english') english?.flush();
         mode = 'notes';
@@ -335,6 +345,7 @@
       patchRender() {
         sync();
         if (mode === 'english') return selected() && !!$('ecWorkspace');
+        if (mode === 'screen-fields') return selected() && !!$('mmfWorkspace');
         return selected() && !!$(mode === 'terms' ? 'saptResults' : 'mmkResults');
       },
     };

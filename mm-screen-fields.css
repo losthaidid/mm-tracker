@@ -1,0 +1,282 @@
+.mmf-workspace {
+  --mmf-ink: var(--hub-text, #18343d);
+  --mmf-muted: var(--hub-muted, #52636b);
+  --mmf-line: var(--hub-border, #d8e3e4);
+  --mmf-paper: var(--hub-surface, #fff);
+  --mmf-soft: var(--hub-surface-soft, #edf4f2);
+  color: var(--mmf-ink);
+  display: grid;
+  gap: 14px;
+  max-width: 84rem;
+}
+.mmf-workspace :is(h2, h3, h4, p, figure) {
+  margin: 0;
+}
+.mmf-heading {
+  padding: 16px 19px;
+  border: 1px solid var(--mmf-line);
+  background: var(--mmf-paper);
+  border-radius: 16px;
+}
+.mmf-heading h2 {
+  font-size: clamp(1.42rem, 2.75vw, 2.05rem);
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+.mmf-heading p {
+  padding-top: 6px;
+  color: var(--mmf-muted);
+  line-height: 1.5;
+}
+.mmf-controls {
+  display: grid;
+  grid-template-columns: minmax(12rem, 0.85fr) minmax(0, 1.65fr);
+  gap: 12px;
+}
+.mmf-controls label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  color: var(--mmf-ink);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.mmf-controls :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  margin: 0;
+  font-size: 1rem;
+}
+.mmf-layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(13rem, 0.62fr) minmax(0, 1.7fr);
+  gap: 13px;
+}
+.mmf-index,
+.mmf-article,
+.mmf-empty,
+.mmf-coverage {
+  background: var(--mmf-paper);
+  border: 1px solid var(--mmf-line);
+  border-radius: 15px;
+}
+.mmf-index {
+  overflow: hidden;
+  min-width: 0;
+}
+.mmf-index-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid var(--mmf-line);
+  padding: 10px 12px;
+  background: var(--mmf-soft);
+}
+.mmf-index-head h3 {
+  font-size: 1rem;
+}
+.mmf-index-head span {
+  color: var(--mmf-muted);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.mmf-fields {
+  position: relative;
+  padding: 7px 8px 10px;
+  overflow: auto;
+  max-height: 35rem;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.mmf-field-group {
+  margin-top: 6px;
+}
+.mmf-field-group h4 {
+  color: var(--mmf-muted);
+  padding: 6px 7px 4px;
+  font-size: 0.78rem;
+  font-weight: 710;
+  overflow-wrap: anywhere;
+}
+.mmf-workspace .mmf-field-group button {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--mmf-ink);
+  background: transparent;
+  box-shadow: none;
+  text-transform: none;
+  text-align: start;
+  line-height: 1.25;
+  font-size: 0.86rem;
+  white-space: normal;
+}
+.mmf-workspace .mmf-field-group button:hover {
+  background: var(--mmf-soft);
+  transform: none;
+}
+.mmf-workspace .mmf-field-group button[aria-pressed='true'] {
+  color: #124431;
+  background: #dcf1e5;
+  border-color: #79b394;
+  font-weight: 760;
+}
+.mmf-workspace :is(button, summary, input, select, a):focus-visible {
+  outline: 2px solid #488b7d;
+  outline-offset: 2px;
+}
+#mmfDetail {
+  min-width: 0;
+}
+.mmf-article,
+.mmf-empty {
+  padding: clamp(12px, 2vw, 21px);
+}
+.mmf-article {
+  display: grid;
+  gap: 11px;
+  overflow-wrap: anywhere;
+}
+.mmf-location {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  color: var(--mmf-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.mmf-location code {
+  color: #123e37;
+  background: #e1f3e9;
+  border: 1px solid #b1d9c2;
+  border-radius: 7px;
+  padding: 1px 7px;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+.mmf-article h3 {
+  font-size: clamp(1.4rem, 3vw, 2rem);
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  scroll-margin-block-start: 6rem;
+}
+.mmf-purpose,
+.mmf-article section p,
+.mmf-empty p,
+.mmf-coverage p {
+  line-height: 1.55;
+}
+.mmf-mode {
+  color: var(--mmf-muted);
+  font-size: 0.84rem;
+}
+.mmf-figure {
+  max-width: 49rem;
+}
+.mmf-figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #cbdcdd;
+  border-radius: 13px;
+}
+.mmf-figure figcaption {
+  margin-top: 5px;
+  color: var(--mmf-muted);
+  font-size: 0.76rem;
+}
+.mmf-article .mmf-follow,
+.mmf-article .mmf-config {
+  padding: 10px 12px;
+  border: 1px solid var(--mmf-line);
+  border-radius: 10px;
+}
+.mmf-article .mmf-follow {
+  background: var(--mmf-soft);
+  border-inline-start: 4px solid #65a785;
+}
+.mmf-article h4 {
+  margin-bottom: 3px;
+  font-size: 0.96rem;
+}
+.mmf-article .mmf-setting {
+  margin-bottom: 3px;
+  font-size: 0.87rem;
+  font-weight: 760;
+}
+.mmf-sources,
+.mmf-coverage {
+  font-size: 0.86rem;
+}
+.mmf-coverage {
+  padding: 10px 12px;
+}
+.mmf-workspace summary {
+  cursor: pointer;
+  font-weight: 680;
+}
+.mmf-workspace details ul {
+  margin: 7px 0 0;
+  padding-inline-start: 20px;
+}
+.mmf-coverage p {
+  padding-top: 6px;
+}
+.mmf-coverage li {
+  padding-bottom: 3px;
+}
+.mmf-coverage button {
+  margin-inline-end: 6px;
+}
+@media (max-width: 780px) {
+  .mmf-controls,
+  .mmf-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mmf-controls {
+    gap: 7px;
+  }
+  .mmf-fields {
+    max-height: min(25vh, 12rem);
+  }
+  .mmf-workspace .mmf-field-group button {
+    min-height: 42px;
+  }
+}
+.mmf-figure {
+  container-type: inline-size;
+}
+.mmf-figure .mmf-diagram-compact {
+  display: none;
+}
+@container (max-width: 500px) {
+  .mmf-figure .mmf-diagram-wide {
+    display: none;
+  }
+  .mmf-figure .mmf-diagram-compact {
+    display: block;
+  }
+}
+.mmf-tech {
+  font:
+    650 0.77rem ui-monospace,
+    monospace;
+}
+.mmf-setting-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.mmf-setting-links button {
+  padding: 4px 8px;
+  min-height: 33px;
+  font-size: 0.78rem;
+}
