@@ -122,7 +122,179 @@
     }
     return [...list, ...p.steps.filter(s => !seen.has(s.id))];
   }
-  function drawDiagram(process) {
+  // Measure static text and connector geometry once. The video paints the visible
+  // portion directly at recording resolution as its camera moves.
+  function diagramPainter(c, p, sequence, keys) {
+    const art = root.WorkHubProcessCanvasArt;
+    const nodes = new Map(p.steps.map(step => [step.id, step]));
+    c.save();
+    c.font = font(15, true);
+    const cards = sequence.map(step => ({
+      step,
+      lines: wrap(c, step.title, 184),
+      box: { x: step.x, y: step.y, w: 210, h: 100 },
+    }));
+    const edges = [];
+    const routes = new Map();
+    for (const from of p.steps) {
+      for (const [kind, id] of [
+        ['normal', from.next],
+        ...from.alternatives.map(id => ['normal', id]),
+        ['exception', from.failNext],
+      ]) {
+        const to = nodes.get(id);
+        if (!to) continue;
+        const connector = E.connector(p, from.id, to.id);
+        const geometry = art?.linkGeometry(from, to, connector);
+        const origin = { x: from.x + 210, y: from.y + 50 };
+        const destination = { x: to.x, y: to.y + 50 };
+        const bend = Math.max(70, Math.abs(destination.x - origin.x) * 0.45);
+        const drop = destination.x <= origin.x ? 150 : 0;
+        const segments = geometry?.segments || [
+          [
+            origin,
+            { x: origin.x + bend, y: origin.y + drop },
+            { x: destination.x - bend, y: destination.y + drop },
+            destination,
+          ],
+        ];
+        const points = segments.flat();
+        const xs = points.map(point => point.x),
+          ys = points.map(point => point.y);
+        const x = Math.min(...xs),
+          y = Math.min(...ys);
+        const answer = from.decision?.answers.findIndex(choice => choice.next === id);
+        const label = answer >= 0 ? keys.get(from.id) + String.fromCharCode(65 + answer) : '';
+        c.font = font(12, true);
+        const width = c.measureText(label).width;
+        const mid = geometry?.point(0.5) || {
+          x: (origin.x + destination.x) / 2,
+          y: (origin.y + destination.y) / 2 + drop * 0.75,
+        };
+        const start = geometry?.start || origin,
+          end = geometry?.end || destination;
+        const previous = geometry?.point(0.98) || { x: end.x - 10, y: end.y };
+        const angle = Math.atan2(end.y - previous.y, end.x - previous.x);
+        edges.push({
+          from: from.id,
+          to: to.id,
+          kind,
+          start,
+          end,
+          angle,
+          segments,
+          label,
+          labelWidth: width,
+          labelX: mid.x - width / 2,
+          labelY: mid.y - 7,
+          box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+        });
+        if (!routes.has(from.id)) routes.set(from.id, new Map());
+        routes.get(from.id).set(
+          to.id,
+          geometry || {
+            start,
+            end,
+            point: t => E.point(from, to, t, connector),
+          }
+        );
+      }
+    }
+    c.restore();
+    const marks = p.annotations.map(mark => ({ mark, box: art?.box(mark, p.steps) }));
+    const visible = (box, view) =>
+      !box ||
+      !view ||
+      (box.x + box.w >= view.x - 32 &&
+        box.x <= view.x + view.w + 32 &&
+        box.y + box.h >= view.y - 32 &&
+        box.y <= view.y + view.h + 32);
+
+    function paintCard(card, color) {
+      const { step, lines } = card;
+      c.fillStyle = '#fffefa';
+      c.strokeStyle = color || (step.id === p.startId ? accent : '#bacfc0');
+      c.lineWidth = color || step.id === p.startId ? 3 : 1.5;
+      rounded(c, step.x, step.y, 210, 100, step.type === 'document' ? 5 : 15);
+      c.fill();
+      c.stroke();
+      c.fillStyle = color || accent;
+      c.font = font(11, true);
+      c.fillText(
+        keys.get(step.id) +
+          ' / ' +
+          step.type.toUpperCase() +
+          (step.id === p.startId ? ' / START' : ''),
+        step.x + 13,
+        step.y + 23
+      );
+      c.fillStyle = ink;
+      c.font = font(15, true);
+      lines
+        .slice(0, 3)
+        .forEach((line, i) =>
+          c.fillText(
+            i === 2 && lines.length > 3 ? line.slice(0, -1) + '…' : line,
+            step.x + 13,
+            step.y + 47 + i * 18
+          )
+        );
+    }
+    function paintEdge(edge, color) {
+      const { start, end, angle, segments, label, labelX, labelY, labelWidth } = edge;
+      c.strokeStyle = color || (edge.kind === 'exception' ? '#ba7770' : '#7a9e8e');
+      c.lineWidth = color ? 3.6 : 2.5;
+      c.setLineDash(edge.kind === 'exception' ? [6, 6] : []);
+      c.beginPath();
+      c.moveTo(start.x, start.y);
+      for (const [, a, b, destination] of segments)
+        c.bezierCurveTo(a.x, a.y, b.x, b.y, destination.x, destination.y);
+      c.stroke();
+      c.setLineDash([]);
+      if (label) {
+        c.font = font(12, true);
+        c.fillStyle = '#f4f4ed';
+        c.fillRect(labelX - 4, labelY - 13, labelWidth + 8, 19);
+        c.fillStyle = ink;
+        c.fillText(label, labelX, labelY);
+      }
+      c.fillStyle = c.strokeStyle;
+      c.beginPath();
+      c.moveTo(end.x, end.y);
+      c.lineTo(end.x - 12 * Math.cos(angle - 0.5), end.y - 12 * Math.sin(angle - 0.5));
+      c.lineTo(end.x - 12 * Math.cos(angle + 0.5), end.y - 12 * Math.sin(angle + 0.5));
+      c.closePath();
+      c.fill();
+    }
+    return {
+      nodes,
+      route: (from, to) => routes.get(from)?.get(to),
+      paint(view, active) {
+        for (const edge of edges) {
+          if (!visible(edge.box, view)) continue;
+          const onRoute =
+            active &&
+            edge.from === active.id &&
+            edge.to === active.nextId &&
+            (edge.kind === 'exception') === (active.outcome === 'failure');
+          paintEdge(edge, onRoute ? active.color : '');
+        }
+        let selected;
+        for (const card of cards) {
+          if (!visible(card.box, view)) continue;
+          if (card.step.id === active?.id) selected = card;
+          else paintCard(card);
+        }
+        if (selected) paintCard(selected, active.color);
+        if (art)
+          art.draw(c, {
+            steps: p.steps,
+            annotations: marks.filter(item => visible(item.box, view)).map(item => item.mark),
+          });
+      },
+    };
+  }
+  function diagram(process) {
     const p = E.normalize(process),
       canvas = document.createElement('canvas');
     canvas.width = 1600;
@@ -190,92 +362,7 @@
     c.save();
     c.translate(56 - minX * scale, header + 20 - minY * scale);
     c.scale(scale, scale);
-    const map = new Map(p.steps.map(s => [s.id, s]));
-    for (const s of p.steps)
-      for (const [kind, id] of [
-        ['normal', s.next],
-        ...s.alternatives.map(id => ['normal', id]),
-        ['exception', s.failNext],
-      ]) {
-        const b = map.get(id);
-        if (!b) continue;
-        const geometry = root.WorkHubProcessCanvasArt?.linkGeometry(s, b, E.connector(p, s.id, id));
-        const k = Math.max(70, Math.abs(b.x - s.x - 210) * 0.45),
-          x = geometry?.start.x ?? s.x + 210,
-          y = geometry?.start.y ?? s.y + 50;
-        c.strokeStyle = kind === 'exception' ? '#ba7770' : '#7a9e8e';
-        c.lineWidth = 2.5;
-        c.setLineDash(kind === 'exception' ? [6, 6] : []);
-        c.beginPath();
-        c.moveTo(x, y);
-        const offset = b.x <= x ? 150 : 0;
-        if (geometry)
-          for (const segment of geometry.segments)
-            c.bezierCurveTo(
-              segment[1].x,
-              segment[1].y,
-              segment[2].x,
-              segment[2].y,
-              segment[3].x,
-              segment[3].y
-            );
-        else c.bezierCurveTo(x + k, y + offset, b.x - k, b.y + 50 + offset, b.x, b.y + 50);
-        c.stroke();
-        const answer = s.decision?.answers.findIndex(a => a.next === id);
-        if (answer !== undefined && answer >= 0) {
-          c.save();
-          c.font = font(12, true);
-          const text = keys.get(s.id) + String.fromCharCode(65 + answer),
-            tw = c.measureText(text).width;
-          const middle = geometry?.point(0.5);
-          const tx = (middle?.x ?? (x + b.x) / 2) - tw / 2,
-            ty = (middle?.y ?? (y + b.y + 50) / 2 + offset * 0.75) - 7;
-          c.fillStyle = '#f4f4ed';
-          c.fillRect(tx - 4, ty - 13, tw + 8, 19);
-          c.fillStyle = ink;
-          c.fillText(text, tx, ty);
-          c.restore();
-        }
-        c.setLineDash([]);
-        c.fillStyle = c.strokeStyle;
-        c.beginPath();
-        const end = geometry?.end || { x: b.x, y: b.y + 50 },
-          previous = geometry?.point(0.98) || { x: b.x - 10, y: b.y + 50 },
-          angle = Math.atan2(end.y - previous.y, end.x - previous.x);
-        c.moveTo(end.x, end.y);
-        c.lineTo(end.x - 12 * Math.cos(angle - 0.5), end.y - 12 * Math.sin(angle - 0.5));
-        c.lineTo(end.x - 12 * Math.cos(angle + 0.5), end.y - 12 * Math.sin(angle + 0.5));
-        c.closePath();
-        c.fill();
-      }
-    for (const [i, s] of ordered(p).entries()) {
-      c.fillStyle = '#fffefa';
-      c.strokeStyle = s.id === p.startId ? accent : '#bacfc0';
-      c.lineWidth = s.id === p.startId ? 3 : 1.5;
-      rounded(c, s.x, s.y, 210, 100, s.type === 'document' ? 5 : 15);
-      c.fill();
-      c.stroke();
-      c.fillStyle = accent;
-      c.font = font(11, true);
-      c.fillText(
-        `${String(i + 1).padStart(2, '0')} / ${s.type.toUpperCase()}${s.id === p.startId ? ' / START' : ''}`,
-        s.x + 13,
-        s.y + 23
-      );
-      c.fillStyle = ink;
-      c.font = font(15, true);
-      const lines = wrap(c, s.title, 184);
-      lines
-        .slice(0, 3)
-        .forEach((line, n) =>
-          c.fillText(
-            n === 2 && lines.length > 3 ? line.slice(0, -1) + '…' : line,
-            s.x + 13,
-            s.y + 47 + n * 18
-          )
-        );
-    }
-    root.WorkHubProcessCanvasArt?.draw(c, p);
+    diagramPainter(c, p, sequence, keys).paint();
     c.restore();
     if (legend.length) {
       let y = header + graphHeight + 35;
@@ -304,16 +391,8 @@
       56,
       canvas.height - 25
     );
-    return {
-      canvas,
-      scale,
-      x: 56 - minX * scale,
-      y: 20 - minY * scale,
-      graphTop: header,
-      graphHeight: graphHeight + 40,
-    };
+    return canvas;
   }
-  const diagram = process => drawDiagram(process).canvas;
   const videoFormats = ['video/webm;codecs=vp8', 'video/mp4', 'video/webm'];
   const supportsVideo = () =>
     typeof root.HTMLCanvasElement?.prototype.captureStream === 'function' &&
@@ -329,104 +408,161 @@
     const rate = Number.isFinite(speed) && speed > 0 ? speed : 1;
     const total = entries.reduce((n, entry) => n + (entry.duration * 1000) / rate, 0);
     const screen = document.createElement('canvas');
-    screen.width = 1280;
-    screen.height = 720;
+    screen.width = 1920;
+    screen.height = 1080;
     const c = context(screen);
-    const art = drawDiagram(p);
-    const boardScale = Math.min(814 / art.canvas.width, 616 / art.graphHeight);
-    const boardX = 28 + (814 - art.canvas.width * boardScale) / 2;
-    const boardY = 76 + (616 - art.graphHeight * boardScale) / 2;
-    const coordinate = (x, y) => ({
-      x: boardX + (art.x + x * art.scale) * boardScale,
-      y: boardY + (art.y + y * art.scale) * boardScale,
-    });
-    const steps = new Map(p.steps.map(step => [step.id, step]));
+    c.scale(1.5, 1.5);
+    const sequence = ordered(p);
+    const keys = new Map(sequence.map((step, i) => [step.id, String(i + 1).padStart(2, '0')]));
+    const graph = diagramPainter(c, p, sequence, keys);
+    const map = { x: 30, y: 98, w: 800, h: 590 };
+    const panel = { x: 852, y: 98, w: 398, h: 590 };
+    const textX = panel.x + 26;
+    const textWidth = panel.w - 52;
+    const captions = new Map();
+    const center = step => ({ x: (step?.x || 0) + 105, y: (step?.y || 0) + 50 });
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
     let index = 0,
       stepStart = 0;
-    function draw(within = 0) {
-      const entry = entries[index],
-        from = steps.get(entry.id),
-        to = steps.get(entry.nextId);
-      const phase = Math.min(1, within / ((entry.duration * 1000) / rate));
-      c.fillStyle = '#f4f4ed';
-      c.fillRect(0, 0, screen.width, screen.height);
-      c.fillStyle = '#e1ece3';
-      c.fillRect(0, 0, screen.width, 66);
-      c.font = font(26, true);
-      c.fillStyle = ink;
-      c.fillText(p.name, 28, 42, 880);
-      c.font = font(19, true);
-      c.fillText(`${index + 1} / ${entries.length}`, 1076, 42, 175);
-      c.drawImage(
-        art.canvas,
-        0,
-        art.graphTop,
-        art.canvas.width,
-        art.graphHeight,
-        boardX,
-        boardY,
-        art.canvas.width * boardScale,
-        art.graphHeight * boardScale
-      );
-      const highlight = entry.outcome === 'failure' ? '#aa4039' : '#24725f';
-      if (from) {
-        const origin = coordinate(from.x, from.y),
-          factor = art.scale * boardScale;
-        c.strokeStyle = highlight;
-        c.lineWidth = 4;
-        c.strokeRect(origin.x, origin.y, 210 * factor, 100 * factor);
-      }
-      if (from && to && phase >= 0.5) {
-        const position = E.point(from, to, (phase - 0.5) * 2, E.connector(p, from.id, to.id));
-        const marker = coordinate(position.x, position.y);
-        c.fillStyle = highlight;
-        c.beginPath();
-        c.arc(marker.x, marker.y, 7, 0, Math.PI * 2);
-        c.fill();
-      }
-      c.fillStyle = '#fffefa';
-      c.fillRect(854, 84, 398, 608);
-      c.fillStyle = highlight;
-      c.font = font(17, true);
-      c.fillText(
-        entry.outcome === 'failure' ? 'EXCEPTION ROUTE' : scenarioName || 'WALKTHROUGH',
-        878,
-        119,
-        350
-      );
-      let y = 161;
-      c.fillStyle = ink;
-      c.font = font(27, true);
-      for (const line of wrap(c, entry.title, 350).slice(0, 5)) {
-        c.fillText(line, 878, y);
-        y += 34;
-      }
-      y += 17;
-      c.font = font(20);
-      const copy = from?.audienceText || from?.instruction || from?.expected || '';
-      const lines = wrap(c, copy, 350);
-      const capacity = Math.floor((630 - y) / 27);
-      for (const [i, line] of lines.slice(0, capacity).entries()) {
-        c.fillText(
-          i === capacity - 1 && lines.length > capacity ? line.slice(0, -1) + '…' : line,
-          878,
-          y
-        );
-        y += 27;
-      }
-      c.fillStyle = '#e1ece3';
-      c.fillRect(878, 658, 350, 6);
-      c.fillStyle = highlight;
-      c.fillRect(878, 658, 350 * phase, 6);
+
+    function fitLines(text, width, count) {
+      const lines = wrap(c, text, width);
+      if (lines.length <= count) return lines;
+      const shown = lines.slice(0, count);
+      let last = shown.at(-1).trimEnd();
+      while (last && c.measureText(last + '…').width > width) last = last.slice(0, -1);
+      shown[count - 1] = last + '…';
+      return shown;
     }
-    const stream = screen.captureStream(24);
+    c.font = font(32, true);
+    const title = fitLines(p.name, 930, 1)[0];
+    c.font = font(19, true);
+    const scenarioLabel = fitLines(scenarioName || 'Walkthrough', textWidth, 1)[0];
+
+    function caption(entry, step) {
+      if (!captions.has(entry.id)) {
+        c.font = font(34, true);
+        const heading = fitLines(entry.title, textWidth, 4);
+        const bodyY = 202 + heading.length * 42 + 13;
+        c.font = font(23);
+        const text = step?.audienceText || step?.instruction || step?.expected || '';
+        captions.set(entry.id, {
+          heading,
+          bodyY,
+          body: fitLines(text, textWidth, Math.floor((610 - bodyY) / 31) + 1),
+        });
+      }
+      return captions.get(entry.id);
+    }
+    function drawMap(entry, from, to, phase, color) {
+      const point = center(from);
+      const path = to && graph.route(entry.id, entry.nextId);
+      const fraction = path ? clamp((phase - 0.58) / 0.42, 0, 1) : 0;
+      const t = fraction * fraction * (3 - 2 * fraction);
+      let marker;
+      if (path && fraction > 0) {
+        marker = path.point(t);
+        const target = center(to);
+        // Complete the pan on the center of the next card, even if the link uses a corner anchor.
+        point.x = marker.x + lerp(point.x - path.start.x, target.x - path.end.x, t);
+        point.y = marker.y + lerp(point.y - path.start.y, target.y - path.end.y, t);
+      }
+      const zoom = 2.4 - 0.25 * Math.sin(Math.PI * t);
+      const view = {
+        x: point.x - map.w / zoom / 2,
+        y: point.y - map.h / zoom / 2,
+        w: map.w / zoom,
+        h: map.h / zoom,
+      };
+      c.save();
+      rounded(c, map.x, map.y, map.w, map.h, 18);
+      c.clip();
+      c.fillStyle = '#edf4ef';
+      c.fillRect(map.x, map.y, map.w, map.h);
+      c.translate(map.x - view.x * zoom, map.y - view.y * zoom);
+      c.scale(zoom, zoom);
+      c.strokeStyle = '#dce8e0';
+      c.lineWidth = 0.5;
+      c.beginPath();
+      const spacing = 24;
+      for (let x = Math.ceil(view.x / spacing) * spacing; x < view.x + view.w; x += spacing) {
+        c.moveTo(x, view.y);
+        c.lineTo(x, view.y + view.h);
+      }
+      for (let y = Math.ceil(view.y / spacing) * spacing; y < view.y + view.h; y += spacing) {
+        c.moveTo(view.x, y);
+        c.lineTo(view.x + view.w, y);
+      }
+      c.stroke();
+      graph.paint(view, { ...entry, color });
+      if (marker) {
+        c.beginPath();
+        c.arc(marker.x, marker.y, 5.5, 0, Math.PI * 2);
+        c.fillStyle = color;
+        c.fill();
+        c.lineWidth = 1.5;
+        c.strokeStyle = '#fffefa';
+        c.stroke();
+      }
+      c.restore();
+      rounded(c, map.x, map.y, map.w, map.h, 18);
+      c.lineWidth = 1.5;
+      c.strokeStyle = '#c8dad0';
+      c.stroke();
+    }
+    function draw(within = 0) {
+      const entry = entries[index];
+      const from = graph.nodes.get(entry.id),
+        to = graph.nodes.get(entry.nextId);
+      const phase = Math.min(1, within / ((entry.duration * 1000) / rate));
+      const highlight = entry.outcome === 'failure' ? '#9a3833' : '#19634e';
+      c.fillStyle = '#f5f6f1';
+      c.fillRect(0, 0, 1280, 720);
+      c.fillStyle = '#e1ece3';
+      c.fillRect(0, 0, 1280, 76);
+      c.font = font(32, true);
+      c.fillStyle = ink;
+      c.fillText(title, 30, 49);
+      c.font = font(21, true);
+      c.textAlign = 'right';
+      c.fillText(`Step ${index + 1} of ${entries.length}`, 1248, 49);
+      c.textAlign = 'left';
+      drawMap(entry, from, to, phase, highlight);
+
+      rounded(c, panel.x, panel.y, panel.w, panel.h, 18);
+      c.fillStyle = '#fffefa';
+      c.fill();
+      c.strokeStyle = '#c8dad0';
+      c.lineWidth = 1.5;
+      c.stroke();
+      c.fillStyle = highlight;
+      c.font = font(19, true);
+      c.fillText(entry.outcome === 'failure' ? 'Exception route' : scenarioLabel, textX, 145);
+      const { heading, body, bodyY } = caption(entry, from);
+      c.fillStyle = ink;
+      c.font = font(34, true);
+      heading.forEach((line, i) => c.fillText(line, textX, 202 + i * 42));
+      c.font = font(23);
+      body.forEach((line, i) => c.fillText(line, textX, bodyY + i * 31));
+      c.fillStyle = '#e1ece3';
+      c.fillRect(textX, 656, textWidth, 7);
+      c.fillStyle = highlight;
+      c.fillRect(textX, 656, textWidth * phase, 7);
+    }
+    const frameRate = 30;
+    const stream = screen.captureStream(frameRate);
+    const maxBytes = 96 * 1024 * 1024;
+    const targetRate = (maxBytes * 8 * 0.85) / (total / 1000);
+    const videoBitsPerSecond = clamp(Math.round(targetRate), 2400000, 8000000);
     const mimeType = videoFormats.find(type => root.MediaRecorder.isTypeSupported(type));
     try {
-      const recorder = new root.MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2400000 });
+      const recorder = new root.MediaRecorder(stream, { mimeType, videoBitsPerSecond });
       draw();
       return await new Promise((resolve, reject) => {
         let frame = 0,
           first,
+          lastDraw = -Infinity,
           failed,
           bytes = 0,
           stopped = false,
@@ -445,13 +581,16 @@
           if (document.hidden) stop(Error('Keep the WorkHub tab visible while recording.'));
         };
         recorder.ondataavailable = event => {
-          if (!event.data.size) return;
-          bytes += event.data.size;
-          if (bytes > 96 * 1024 * 1024)
-            stop(
-              Error('This recording is too large. Choose a shorter route or faster playback speed.')
+          if (failed || !event.data.size) return;
+          if (bytes + event.data.size > maxBytes) {
+            failed = Error(
+              'This recording is too large. Choose a shorter route or faster playback speed.'
             );
-          else chunks.push(event.data);
+            stop(failed);
+            return;
+          }
+          bytes += event.data.size;
+          chunks.push(event.data);
         };
         recorder.onerror = () => stop(Error('The browser could not record the walkthrough.'));
         recorder.onstop = () => {
@@ -470,7 +609,15 @@
             index++;
             remaining = (entries[index].duration * 1000) / rate;
           }
-          draw(elapsed - stepStart);
+          if (now - lastDraw >= 1000 / frameRate - 1 || elapsed >= total) {
+            try {
+              draw(elapsed - stepStart);
+            } catch (error) {
+              stop(error);
+              return;
+            }
+            lastDraw = now;
+          }
           const seconds = Math.ceil(Math.max(0, total - elapsed) / 1000);
           if (seconds !== reported) {
             reported = seconds;
@@ -485,8 +632,7 @@
       });
     } finally {
       stream.getTracks().forEach(track => track.stop());
-      screen.width = art.canvas.width = 1;
-      screen.height = art.canvas.height = 1;
+      screen.width = screen.height = 1;
     }
   }
   async function pdf(p, options) {
