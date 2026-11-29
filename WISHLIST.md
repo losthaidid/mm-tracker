@@ -16,6 +16,15 @@ Selection numbers in this section refer to the November 29 website ideas.
 | 78 | Add a clickable PDF table of contents | In Studio → PDF tools, choose an original page and title for each entry. Download a copy with bookmarks and optional clickable contents pages. |
 | 85 | General-purpose calculator | In Studio → Calculator, enter expressions and named values on separate lines. Evaluate percentages, convert supported units, use functions, solve linear equations, and save reusable worksheets on the device. |
 
+## Pending website enhancements · 29 November 2026
+
+Selections from the 29 November website ideas.
+
+| Selection | Enhancement | Saved scope |
+| --- | --- | --- |
+| 102 | Export a Process Hub walkthrough as a video | Record the animated route and export it as a video that someone can watch later. |
+| 104 | Make a map of related Knowledge notes | Connect Knowledge articles visually so you can follow how questions, explanations and worked examples fit together. |
+
 ## Pending website enhancements · 8 November 2026
 
 Kept from the continuing website enhancement discussion. These numbers belong to that discussion, separate from earlier batches.
