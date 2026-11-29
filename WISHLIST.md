@@ -15,7 +15,13 @@ Selection numbers in this section refer to the November 29 website ideas.
 | 45 | Bookmark questions as they come up | In Process Hub → Presenter controls → Questions, save a question against the current step and jump back to that step during Q&A. |
 | 78 | Add a clickable PDF table of contents | In Studio → PDF tools, choose an original page and title for each entry. Download a copy with bookmarks and optional clickable contents pages. |
 | 85 | General-purpose calculator | In Studio → Calculator, enter expressions and named values on separate lines. Evaluate percentages, convert supported units, use functions, solve linear equations, and save reusable worksheets on the device. |
-| — | Reading layout and bookmarks | Open a personal note, Knowledge note, chapter, or MM Configuration guide in the reader. Switch to full-screen reading and bookmark your position. Bookmarks are stored for your account in the current browser. |
+| — | Reading layout and bookmarks | Open a personal note, Knowledge note, chapter, or MM Configuration guide in the reader. Switch to full-screen reading and bookmark your position. |
+| 102 | Export a Process Hub walkthrough as a video | Choose **Export process → Video** to record one run of the current animated route at the selected playback speed. |
+| 104 | Make a map of related Knowledge notes | Open **Related articles map** in Knowledge. Connect a note or library chapter to other articles, explore their connections, and open the source articles. |
+| 147 | Trace extracted figures back to the PDF | Click an amount in the TNG PDF extractor to highlight the original value on the source page. |
+| 149 | Sync reading bookmarks across devices | WorkHub syncs bookmarks for accounts that can edit personal settings and imports existing browser bookmarks. Read-only accounts use browser-local bookmarks. |
+| 159 | Make a handout from selected sections | Open **Make handout** in Knowledge. Select sections across articles, arrange them, and print or save a PDF with source links. |
+| — | Notes formatting and keyboard shortcuts | Format text with bold, italic, highlight, strikethrough, headings, lists and more. Insert or edit a table in a grid and view shortcuts in the editor. |
 
 ## Pending website enhancements · 29 November 2026
 
@@ -23,11 +29,6 @@ Selections from the 29 November website ideas.
 
 | Selection | Enhancement | Saved scope |
 | --- | --- | --- |
-| 102 | Export a Process Hub walkthrough as a video | Record the animated route and export it as a video that someone can watch later. |
-| 104 | Make a map of related Knowledge notes | Connect Knowledge articles visually so you can follow how questions, explanations and worked examples fit together. |
-| 147 | Trace extracted figures back to the PDF | Click an extracted value to open the original PDF page and highlight its source on the page. |
-| 149 | Sync reading bookmarks across devices | Keep reading bookmarks with the WorkHub account so a bookmarked note or Knowledge article opens at the saved passage on another signed-in device. |
-| 159 | Make a handout from selected sections | Choose sections from several Knowledge articles and combine them into one printable handout with source links. |
 | — | Outlook scheduling | Start with manual busy blocks in WorkHub using time ranges only. Revisit calendar file export or automatic free/busy access if the company permits it. Deferred by request. |
 
 ## Pending website enhancements · 8 November 2026

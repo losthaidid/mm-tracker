@@ -448,6 +448,82 @@
 .nt-format-bar #ntPreviewButton {
   border: 1px solid var(--nt-line);
 }
+:is(.nt-format-bar, .nt-preview, .rv-note-content) mark {
+  color: #261d07;
+  background: #ffe28b;
+  padding: 0 0.15em;
+  border-radius: 0.15em;
+}
+.nt-table-scroll {
+  max-width: 100%;
+  overflow: auto;
+  margin-block: 0.8em;
+}
+.nt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.nt-table :is(th, td) {
+  border: 1px solid var(--hub-border);
+  padding: 0.5em 0.7em;
+  text-align: start;
+  vertical-align: top;
+  min-width: 5rem;
+}
+.nt-table th {
+  background: var(--hub-surface-soft);
+}
+.nt-table [data-align='right'] {
+  text-align: right;
+}
+.nt-table [data-align='center'] {
+  text-align: center;
+}
+.nt-table-editor {
+  min-width: 0;
+  padding: 0.5rem 0.8rem 0.8rem;
+  border: 1px solid var(--nt-line);
+  border-radius: 10px;
+  margin: 0 0 1rem;
+}
+.nt-table-editor legend {
+  padding-inline: 0.35rem;
+  font-weight: 650;
+}
+.nt-table-editor .nt-table-scroll {
+  max-height: min(45dvh, 22rem);
+}
+.nt-table-editor table {
+  border-spacing: 0.3rem;
+  width: 100%;
+}
+.nt-table-editor input {
+  width: 100%;
+  min-width: 8rem;
+  font-size: 1rem;
+  padding: 0.45rem 0.55rem;
+}
+.nt-table-editor .nt-actions {
+  justify-content: end;
+}
+.nt-shortcuts {
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.nt-shortcuts summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.nt-shortcuts dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block: 0.2rem;
+}
+.nt-shortcuts dd {
+  margin: 0;
+}
 #ntBody.nt-body {
   display: block;
   border: 0;
@@ -741,6 +817,8 @@ html:has(#notesRoom[open]) {
   }
 }
 @media print {
+  .nt-shortcuts,
+  .nt-table-editor,
   .nt-room-bar,
   .nt-room-footer,
   .nt-format-bar,

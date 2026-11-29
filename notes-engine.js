@@ -156,45 +156,149 @@
       /[&<>"']/g,
       c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
     );
-  const inline = value =>
-    esc(value)
-      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
-      .replace(
-        /\[([^\]\n]+)\]\((https?:\/\/[^\s<>]+)\)/g,
-        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
+  function inline(value, depth = 0) {
+    if (depth >= 6) return esc(value);
+    const tokens =
+      /\\([\\|*~=`\[\]])|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s<>]+)\)|\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|\*(.+?)\*|==(.+?)==|~~(.+?)~~/g;
+    let html = '',
+      offset = 0;
+    for (const hit of value.matchAll(tokens)) {
+      const [token, literal, code, label, url, both, bold, italic, marked, struck] = hit;
+      html += esc(value.slice(offset, hit.index));
+      if (literal) html += esc(literal);
+      else if (code) html += '<code>' + esc(code) + '</code>';
+      else if (url)
+        html +=
+          '<a href="' +
+          esc(url) +
+          '" target="_blank" rel="noopener noreferrer">' +
+          esc(label) +
+          '</a>';
+      else if (both) html += '<strong><em>' + inline(both, depth + 1) + '</em></strong>';
+      else {
+        const [tag, content] = bold
+          ? ['strong', bold]
+          : italic
+            ? ['em', italic]
+            : marked
+              ? ['mark', marked]
+              : ['del', struck];
+        html += '<' + tag + '>' + inline(content, depth + 1) + '</' + tag + '>';
+      }
+      offset = hit.index + token.length;
+    }
+    return html + esc(value.slice(offset));
+  }
+  function cells(line) {
+    const value = line.trim();
+    const parts = [''];
+    for (const token of value.match(/\\.|[^\\|]+|[\\|]/g) || []) {
+      if (token === '|') parts.push('');
+      else parts[parts.length - 1] += token;
+    }
+    if (parts.length < 2) return null;
+    if (value.startsWith('|')) parts.shift();
+    if (parts.at(-1)?.trim() === '') parts.pop();
+    return parts.map(cell => cell.trim());
+  }
+  function table(lines, start) {
+    const headings = cells(lines[start] || '');
+    const divider = cells(lines[start + 1] || '');
+    if (
+      !headings?.length ||
+      headings.length !== divider?.length ||
+      !divider.every(cell => /^:?-{3,}:?$/.test(cell))
+    )
+      return null;
+    const rows = [headings];
+    let end = start + 2;
+    for (; end < lines.length; end++) {
+      const row = cells(lines[end]);
+      if (!row || row.length !== headings.length) break;
+      rows.push(row);
+    }
+    return { start, end, rows, divider };
+  }
+  function tableAt(text, offset) {
+    const lines = text.split('\n');
+    let from = 0;
+    for (let line = 0; line < lines.length; line++) {
+      const parsed = table(lines, line);
+      const count = (parsed?.end ?? line + 1) - line;
+      const to = from + lines.slice(line, line + count).join('\n').length;
+      if (offset <= to) return parsed ? { ...parsed, from, to } : null;
+      line += count - 1;
+      from = to + 1;
+    }
+    return null;
+  }
+  function tableMarkup({ rows, divider }) {
+    const cell = (value, i, tag) => {
+      const align = divider[i].endsWith(':')
+        ? divider[i].startsWith(':')
+          ? 'center'
+          : 'right'
+        : 'left';
+      return (
+        '<' +
+        tag +
+        ' data-align="' +
+        align +
+        '"' +
+        (tag === 'th' ? ' scope="col"' : '') +
+        '>' +
+        inline(value) +
+        '</' +
+        tag +
+        '>'
       );
+    };
+    return (
+      '<div class="nt-table-scroll" role="region" aria-label="Note table" tabindex="0"><table class="nt-table"><thead><tr>' +
+      rows[0].map((value, i) => cell(value, i, 'th')).join('') +
+      '</tr></thead><tbody>' +
+      rows
+        .slice(1)
+        .map(row => '<tr>' + row.map((value, i) => cell(value, i, 'td')).join('') + '</tr>')
+        .join('') +
+      '</tbody></table></div>'
+    );
+  }
   function markdown(body, { readOnly = false } = {}) {
-    return String(body)
-      .split('\n')
-      .map((line, index) => {
-        const heading = line.match(/^(#{1,3})\s+(.+)$/),
-          check = line.match(/^\s*- \[([ xX])\]\s?(.*)$/),
-          bullet = line.match(/^\s*[-*]\s+(.*)$/);
-        if (heading)
-          return (
-            '<h' +
-            (heading[1].length + 1) +
-            '>' +
-            inline(heading[2]) +
-            '</h' +
-            (heading[1].length + 1) +
-            '>'
-          );
-        if (check)
-          return (
-            '<label class="nt-check"><input type="checkbox"' +
+    const lines = String(body).split(/\r?\n/);
+    const rendered = [];
+    for (let index = 0; index < lines.length; index++) {
+      const grid = table(lines, index);
+      if (grid) {
+        rendered.push(tableMarkup(grid));
+        index = grid.end - 1;
+        continue;
+      }
+      const line = lines[index];
+      const heading = line.match(/^(#{1,3})\s+(.+)$/);
+      const check = line.match(/^\s*- \[([ xX])\]\s?(.*)$/);
+      const bullet = line.match(/^\s*[-*]\s+(.*)$/);
+      if (heading) {
+        const level = heading[1].length + 1;
+        rendered.push('<h' + level + '>' + inline(heading[2]) + '</h' + level + '>');
+      } else if (check) {
+        rendered.push(
+          '<label class="nt-check"><input type="checkbox"' +
             (readOnly ? ' disabled' : ' data-nt-check="' + index + '"') +
             (check[1] !== ' ' ? ' checked' : '') +
             '><span>' +
             inline(check[2]) +
             '</span></label>'
-          );
-        if (bullet) return '<p class="nt-bullet">' + inline(bullet[1]) + '</p>';
-        return line.trim() ? '<p>' + inline(line) + '</p>' : '<div class="nt-line-gap"></div>';
-      })
-      .join('');
+        );
+      } else if (bullet) {
+        rendered.push('<p class="nt-bullet">' + inline(bullet[1]) + '</p>');
+      } else {
+        rendered.push(
+          line.trim() ? '<p>' + inline(line) + '</p>' : '<div class="nt-line-gap"></div>'
+        );
+      }
+    }
+    return rendered.join('');
   }
   root.WorkHubNotesEngine = {
     LIMITS,
@@ -208,5 +312,6 @@
     notebook,
     find,
     markdown,
+    tableAt,
   };
 })(window);

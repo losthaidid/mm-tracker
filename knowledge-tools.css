@@ -1,0 +1,213 @@
+/* Article map and handout builder. */
+body #modal:has(#ktTools) {
+  width: min(1040px, calc(100vw - 1.5rem));
+  max-width: none;
+}
+.kt-workspace {
+  display: grid;
+  grid-template-columns: minmax(14rem, 0.95fr) minmax(0, 1.5fr);
+  gap: 1rem;
+}
+.kt-library,
+.kt-main {
+  min-width: 0;
+}
+.kt-library {
+  padding: 0.75rem;
+  border: 1px solid var(--hub-border);
+  border-radius: 12px;
+  background: var(--hub-surface-soft);
+}
+.kt-library input,
+.kt-handout-title input {
+  width: 100%;
+}
+.kt-library ul,
+#ktArticleSections ul,
+.kt-handout-queue ol {
+  padding: 0;
+  list-style: none;
+  margin: 0.65rem 0;
+}
+.kt-library ul {
+  max-height: 32rem;
+  overflow: auto;
+}
+.kt-library li,
+#ktArticleSections li,
+.kt-handout-queue li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.6rem 0.1rem;
+  border-bottom: 1px solid var(--hub-border);
+  overflow-wrap: anywhere;
+}
+.kt-library strong,
+.kt-handout-queue strong,
+.kt-library small,
+.kt-handout-queue small {
+  display: block;
+}
+.kt-library small,
+.kt-handout-queue small,
+.kt-source-credit {
+  color: var(--hub-muted);
+}
+.kt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+body #ktTools .kt-actions button,
+body #ktTools #ktArticleSections button {
+  padding: 0.45rem 0.55rem;
+  min-height: 34px;
+  font-size: 0.8rem;
+}
+#ktStatus {
+  color: var(--hub-link);
+  margin: 0 0 0.65rem;
+}
+#ktStatus:empty {
+  display: none;
+}
+.kt-map-center,
+.kt-map-node {
+  padding: 0.8rem;
+  border: 1px solid var(--hub-border);
+  border-radius: 10px;
+  background: var(--hub-surface);
+  overflow-wrap: anywhere;
+}
+.kt-map-center {
+  border-inline-start: 4px solid var(--hub-accent);
+  background: var(--hub-surface-soft);
+}
+.kt-map :is(h3, h4) {
+  margin: 0 0 0.4rem;
+}
+.kt-map-links {
+  padding: 0 0 0 1.5rem;
+  list-style: none;
+  margin: 0 0 0 1.25rem;
+  border-inline-start: 2px solid var(--hub-border);
+}
+.kt-map-links > li {
+  position: relative;
+  padding-top: 0.65rem;
+}
+.kt-map-links > li::before {
+  content: '';
+  position: absolute;
+  inset: 50% 100% auto auto;
+  width: 1.5rem;
+  border-top: 2px solid var(--hub-border);
+}
+.kt-handout-title,
+.kt-preview,
+.kt-handout-queue {
+  margin-bottom: 1rem;
+}
+.kt-handout-queue {
+  border-block: 1px solid var(--hub-border);
+  padding: 0.6rem 0;
+}
+.kt-preview {
+  padding: 0.75rem;
+  border: 1px solid var(--hub-border);
+  border-radius: 10px;
+  background: var(--hub-surface-soft);
+}
+.kt-preview summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.kt-preview :is(p, li),
+#ktPrint :is(p, li) {
+  white-space: pre-line;
+}
+.kt-source-credit {
+  font-size: 0.85em;
+}
+body.hub-private #ktTools .hub-sensitive {
+  filter: blur(6px);
+  user-select: none;
+}
+#ktPrint {
+  display: none;
+}
+@media (max-width: 740px) {
+  .kt-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kt-library ul {
+    max-height: 15rem;
+  }
+  .kt-library input,
+  .kt-handout-title input {
+    font-size: 16px;
+  }
+}
+@media print {
+  html:has(body.kt-printing),
+  body.kt-printing {
+    overflow: visible !important;
+    display: block !important;
+    margin: 0 !important;
+    background: #fff !important;
+  }
+  body.kt-printing > :not(#ktPrint),
+  body.kt-printing::before,
+  body.kt-printing::after {
+    display: none !important;
+  }
+  body.kt-printing > #ktPrint {
+    display: block !important;
+    width: auto;
+    padding: 0;
+    margin: 0;
+    color: #121a20;
+    background: #fff;
+    font:
+      11pt/1.45 system-ui,
+      sans-serif;
+    overflow-wrap: anywhere;
+  }
+  #ktPrint h1 {
+    font-size: 24pt;
+    margin: 0 0 18pt;
+  }
+  #ktPrint h2 {
+    font-size: 15pt;
+    break-after: avoid;
+    margin: 14pt 0 6pt;
+  }
+  #ktPrint p {
+    color: #121a20;
+    margin: 0 0 6pt;
+  }
+  #ktPrint a {
+    color: #164c87;
+    text-decoration: underline;
+  }
+  #ktPrint table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9pt;
+  }
+  #ktPrint :is(th, td) {
+    padding: 3pt 4pt;
+    border: 1px solid #a4a9ac;
+  }
+  #ktPrint :is(tr, .kt-source-credit) {
+    break-inside: avoid;
+  }
+  #ktPrint :is(figure, .learn-table, .learn-refs) {
+    color: inherit;
+    overflow: visible;
+  }
+}

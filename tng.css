@@ -360,6 +360,22 @@
   width: 100%;
   height: auto;
 }
+.tng-table .tng-source-link {
+  padding: 0.25rem 0.35rem;
+  color: var(--hub-link);
+  background: transparent;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+#tngAmountHighlight {
+  position: absolute;
+  box-sizing: border-box;
+  outline: 2px solid #a45d00;
+  outline-offset: 1px;
+  background: #ffb93549;
+  pointer-events: none;
+}
 #tngCropFrame {
   position: absolute;
   border: 2px solid #378a72;

@@ -48,12 +48,31 @@
       h: Math.max(1, Math.min(height - y, Number(value.h) || 1)),
     };
   }
+  function valueRect(items, page) {
+    if (!items.length) return null;
+    const left = Math.min(...items.map(item => item.x));
+    const right = Math.max(...items.map(item => item.x + item.w));
+    const top = Math.min(...items.map(item => item.inkTop ?? item.y));
+    const bottom = Math.max(...items.map(item => item.inkBottom ?? item.y + item.h));
+    return clampRect(
+      { x: left - 1, y: top - 1, w: right - left + 2, h: bottom - top + 2 },
+      page.width,
+      page.height
+    );
+  }
   /** Reconstruct multiline cells by position, never by splitting arbitrary whitespace. */
   function parsePages(pages) {
     if (!Array.isArray(pages) || !pages.length || pages.length > MAX_PAGES)
       throw Error('Choose a statement with 1–60 pages.');
     if (root.WorkHubTngWallet?.matches(pages))
-      return root.WorkHubTngWallet.parse(pages, { MAX_ROWS, clean, date, cents, clampRect });
+      return root.WorkHubTngWallet.parse(pages, {
+        MAX_ROWS,
+        clean,
+        date,
+        cents,
+        clampRect,
+        valueRect,
+      });
     const rows = [],
       warnings = [];
     let serial = '',
@@ -134,20 +153,20 @@
           const content = items.filter(
             i => i.y >= top && i.y < end && i.x >= bounds[0] - 2 * scale && i.x < bounds.at(-1)
           );
-          const cells = Array.from({ length: bounds.length - 1 }, (_, c) =>
+          const cellItems = Array.from({ length: bounds.length - 1 }, (_, c) =>
             content
               .filter(i => i.x + i.w / 2 >= bounds[c] && i.x + i.w / 2 < bounds[c + 1])
               .sort((a, b) => a.y - b.y || a.x - b.x)
-              .map(i => i.str)
-              .join(' ')
           );
+          const cells = cellItems.map(items => items.map(item => item.str).join(' '));
           const type = cells[4],
             sector = cells.at(-1).toUpperCase();
           const postedDate = date(cells[3].replace(/\s+/g, ''));
           const transactionDate = date(cells[2]),
             entryDate = date(cells[1]);
           const time = cells[2].match(/\b\d{2}:\d{2}:\d{2}\b/)?.[0] || '';
-          const amountCents = cents(cells[section === 'offline' ? 10 : 9]);
+          const amountColumn = section === 'offline' ? 10 : 9;
+          const amountCents = cents(cells[amountColumn]);
           const kind = /reload|top.?up/i.test(type)
             ? 'reload'
             : /refund|reversal/i.test(type)
@@ -191,6 +210,8 @@
             entry: cells[5],
             exit: cells[7],
             amountCents,
+            amountRect: valueRect(cellItems[amountColumn], page),
+            amountText: cells[amountColumn],
             kind,
             category: kind === 'toll' ? 'toll' : kind === 'parking' ? 'parking' : 'other',
             rect,

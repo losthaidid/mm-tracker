@@ -124,6 +124,7 @@
         ('folderId' in r && (!validText(r.folderId, 100) || (r.folderId && !ids.has(r.folderId))))
       )
         throw Error('Check the chapter title, text or folder.');
+      root.WorkHubKnowledgeTools?.validate(r.relatedArticles);
     }
     for (const n of h.notes || [])
       if ('folderId' in n && (!validText(n.folderId, 100) || (n.folderId && !ids.has(n.folderId))))
@@ -606,6 +607,39 @@
       matchesNote,
       sync,
       session: token,
+      articleTitles(query, limit) {
+        const terms = query.trim().toLowerCase().split(/\s+/);
+        return chapterRows(h())
+          .filter(row =>
+            terms.every(term =>
+              [row.title, row.source.area, row.source.topic, row.source.terms]
+                .join(' ')
+                .toLowerCase()
+                .includes(term)
+            )
+          )
+          .slice(0, limit)
+          .map(({ id, title }) => ({ ref: 'chapter:' + id, title, label: 'Chapter' }));
+      },
+      articleTitle: id => findChapter(id)?.title,
+      async article(id) {
+        const key = token();
+        guard('view', key);
+        await catalog.load(refresh);
+        guard('view', key);
+        const row = findChapter(id);
+        if (!row) throw Error('This chapter is unavailable.');
+        const source = await chapterFile(row.source);
+        guard('view', key);
+        return chapterContent(id, source);
+      },
+      async openArticle(id) {
+        const key = token();
+        guard('view', key);
+        await catalog.load(refresh);
+        guard('view', key);
+        return openChapter(id, 'read', key);
+      },
       folderSelect(note) {
         sync();
         return `<div><label for="kgNoteFolder">Folder</label><select id="kgNoteFolder" name="folderId">${folderOptions(h(), note.id ? note.folderId || '' : current)}</select></div>`;

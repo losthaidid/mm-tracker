@@ -25,3 +25,47 @@ test('Notes close flushes the debounce, blank drafts stay unsaved and Ctrl+S sav
 test('Notes preview toggles live checklists, formatting preserves focus and project changes clear old companies',async t=>{const x=setup(t,{ui:true});x.ui.open();const body=x.edit('body','- [ ] Prepare\nWords');body.focus();body.setSelectionRange(16,21);await x.ui.handle({dataset:{nt:'format',format:'bold'}});assert.equal(x.d.activeElement,body);assert.match(body.value,/\*\*/);await x.ui.handle({dataset:{nt:'preview'}});const check=x.d.querySelector('[data-nt-check]');check.checked=true;check.dispatchEvent(new x.w.Event('change',{bubbles:true}));assert.match(body.value,/- \[x\] Prepare/);const project=x.d.getElementById('ntProject');project.value='p';project.dispatchEvent(new x.w.Event('change',{bubbles:true}));const company=x.d.querySelector('[name="companyIds"]');company.checked=true;company.dispatchEvent(new x.w.Event('change',{bubbles:true}));x.ui.flush();assert.deepEqual(copy(x.state().workhub.notebook.notes[0].companyIds),['c1']);project.value='p2';project.dispatchEvent(new x.w.Event('change',{bubbles:true}));x.ui.flush();assert.deepEqual(copy(x.state().workhub.notebook.notes[0].companyIds),[]);});
 test('Notes detect concurrent text edits and preserve both when saving a copy',async t=>{const x=setup(t,{ui:true}),n={...x.E.create(),title:'Original',body:'Text'};x.E.put(x.state(),n);x.ui.open(n.id);x.edit('body','My draft');x.state().workhub.notebook.notes[0].body='Other version';assert.equal(x.ui.flush(),false);assert.equal(x.d.getElementById('ntSaveCopy').hidden,false);await x.ui.handle({dataset:{nt:'save-copy'}});assert.equal(x.state().workhub.notebook.notes.length,2);assert.equal(x.state().workhub.notebook.notes[0].body,'Other version');assert.equal(x.state().workhub.notebook.notes[1].body,'My draft');});
 test('Notes restore from Trash and filter/search without replacing the search control',async t=>{const x=setup(t,{ui:true});x.ui.open();x.edit('title','Find me');x.edit('body','Needle');x.ui.flush();const id=x.state().workhub.notebook.notes[0].id;await x.ui.handle({dataset:{nt:'trash'}});assert.equal(x.state().workhub.notebook.notes[0].trashed,true);await x.ui.handle({dataset:{nt:'filter',filter:'trash'}});assert.ok(x.d.querySelector('[data-nt="restore"]'));await x.ui.handle({dataset:{nt:'restore',id}});await x.ui.handle({dataset:{nt:'filter',filter:'all'}});const search=x.d.getElementById('ntSearch');search.focus();search.value='needle';search.dispatchEvent(new x.w.Event('input',{bubbles:true}));assert.equal(x.d.activeElement,search);assert.equal(x.d.querySelectorAll('.nt-card').length,1);});
+
+test('Notes formatting shortcuts and editable tables persist as safe Markdown', async t => {
+  const x = setup(t, { ui: true });
+  x.ui.open();
+  const body = x.edit('body', 'Highlight me\n\n- [ ] Check later');
+  const key = (value, extra) => body.dispatchEvent(new x.w.KeyboardEvent('keydown', {
+    key: value, bubbles: true, cancelable: true, ctrlKey: true, ...extra,
+  }));
+  body.focus();
+  body.setSelectionRange(0, 12);
+  key('H', { shiftKey: true });
+  assert.match(body.value, /^==Highlight me==/);
+  key('b');
+  assert.match(body.value, /^==\*\*Highlight me\*\*==/);
+  key('i');
+  assert.match(body.value, /^==\*\*\*Highlight me\*\*\*==/);
+  key('i');
+  assert.match(body.value, /^==\*\*Highlight me\*\*==/);
+  body.setSelectionRange(body.value.length, body.value.length);
+  key('Enter', { shiftKey: true });
+  const cell = (row, col) => x.d.querySelector('[data-nt-row="' + row + '"][data-nt-column="' + col + '"]');
+  const fill = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new x.w.Event('input', { bubbles: true }));
+  };
+  fill(cell(0, 0), 'Name');
+  fill(cell(1, 0), 'A|B||C');
+  await x.ui.handle({ dataset: { nt: 'table-column' } });
+  fill(cell(0, 2), 'Other');
+  await x.ui.handle({ dataset: { nt: 'table-apply' } });
+  body.setSelectionRange(body.value.indexOf('Name'), body.value.indexOf('Name'));
+  key('Enter', { shiftKey: true });
+  assert.equal(cell(0, 2).value, 'Other');
+  fill(cell(1, 2), '<img src=x>');
+  await x.ui.handle({ dataset: { nt: 'table-apply' } });
+  assert.equal(x.ui.flush(), true);
+  x.d.getElementById('view').innerHTML = x.E.markdown(x.state().workhub.notebook.notes[0].body, { readOnly: true });
+  assert.equal(x.d.querySelector('mark strong').textContent, 'Highlight me');
+  assert.equal(x.d.querySelector('thead th').textContent, 'Name');
+  assert.equal(x.d.querySelector('tbody td').textContent, 'A|B||C');
+  assert.equal(x.d.querySelector('tbody td:nth-child(3)').textContent, '<img src=x>');
+  assert.equal(x.d.querySelector('tbody img'), null);
+  assert.equal(x.d.querySelector('#view input').disabled, true);
+});

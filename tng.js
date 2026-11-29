@@ -40,6 +40,8 @@
       filter = 'all',
       page = 0,
       preview = '',
+      showAmountSource = false,
+      revealAmount = false,
       includeHeader = true,
       claimType = 'client-site',
       captions = {},
@@ -154,7 +156,16 @@
     function rowHTML(r) {
       const dup = isDuplicate(r),
         visits = E.matches(a.state(), day(r), claimType);
-      return `<tr class="${r.selected ? 'is-selected ' : ''}${dup ? 'is-duplicate' : ''}"><td><input type="checkbox" data-tng-select="${esc(r.id)}" aria-label="Select ${esc(r.transactionNo || r.description)}"${r.selected ? ' checked' : ''}${selectable(r) ? '' : ' disabled'}></td><td><strong>${esc(day(r) || 'Review date')}</strong><small>${esc(r.time)}${r.date !== r.postedDate ? (r.section === 'ewallet' ? ' · Statement ' : ' · Posted ') + esc(r.postedDate) : ''}</small></td><td><strong class="hub-sensitive">${esc(r.description || 'Review description')}</strong><small>${esc(r.manual ? 'Manual entry' : r.type + ' · ' + r.section + ' · p' + r.page)}</small>${r.errors.length ? '<small class="tng-error">' + esc(r.errors.join(' · ')) + '</small>' : ''}</td><td><span class="tng-kind" data-kind="${r.kind}">${esc(r.kind === 'reload' ? 'Reload · excluded' : r.kind === 'credit' ? 'Credit / refund · excluded' : r.kind === 'transfer' ? 'Transfer · excluded' : r.kind === 'unsuccessful' ? 'Not successful · excluded' : r.kind === 'unsupported' ? 'Unknown type · excluded' : r.manual ? 'Manual' : C.CATEGORIES[r.category])}</span><small>${dup ? 'Already imported · ' + esc(C.CLAIM_TYPES[C.claimType(savedExpense(r))]) : r.saved ? 'Saved to expenses' : ''}</small></td><td class="tng-money">${r.amountCents === null ? 'Review' : C.money(r.amountCents)}</td><td><select data-tng-booking="${esc(r.id)}" aria-label="Link visit for ${esc(r.transactionNo || r.description)}"${E.isExcluded(r) ? ' disabled' : ''}><option value="">${visits.length > 1 ? 'Choose one of ' + visits.length + ' visits' : 'No linked visit'}</option>${options(
+      const amount = r.amountCents === null ? 'Review' : C.money(r.amountCents);
+      const sourceLink = r.amountRect
+        ? button(
+            'source-amount',
+            amount,
+            `data-id="${esc(r.id)}" aria-label="Show amount source on page ${r.page} for ${esc(r.transactionNo)}"`,
+            'tng-source-link'
+          )
+        : amount;
+      return `<tr class="${r.selected ? 'is-selected ' : ''}${dup ? 'is-duplicate' : ''}"><td><input type="checkbox" data-tng-select="${esc(r.id)}" aria-label="Select ${esc(r.transactionNo || r.description)}"${r.selected ? ' checked' : ''}${selectable(r) ? '' : ' disabled'}></td><td><strong>${esc(day(r) || 'Review date')}</strong><small>${esc(r.time)}${r.date !== r.postedDate ? (r.section === 'ewallet' ? ' · Statement ' : ' · Posted ') + esc(r.postedDate) : ''}</small></td><td><strong class="hub-sensitive">${esc(r.description || 'Review description')}</strong><small>${esc(r.manual ? 'Manual entry' : r.type + ' · ' + r.section + ' · p' + r.page)}</small>${r.errors.length ? '<small class="tng-error">' + esc(r.errors.join(' · ')) + '</small>' : ''}</td><td><span class="tng-kind" data-kind="${r.kind}">${esc(r.kind === 'reload' ? 'Reload · excluded' : r.kind === 'credit' ? 'Credit / refund · excluded' : r.kind === 'transfer' ? 'Transfer · excluded' : r.kind === 'unsuccessful' ? 'Not successful · excluded' : r.kind === 'unsupported' ? 'Unknown type · excluded' : r.manual ? 'Manual' : C.CATEGORIES[r.category])}</span><small>${dup ? 'Already imported · ' + esc(C.CLAIM_TYPES[C.claimType(savedExpense(r))]) : r.saved ? 'Saved to expenses' : ''}</small></td><td class="tng-money">${sourceLink}</td><td><select data-tng-booking="${esc(r.id)}" aria-label="Link visit for ${esc(r.transactionNo || r.description)}"${E.isExcluded(r) ? ' disabled' : ''}><option value="">${visits.length > 1 ? 'Choose one of ' + visits.length + ' visits' : 'No linked visit'}</option>${options(
         visits.map(v => [v.key, [v.locationName, v.title, v.project].filter(Boolean).join(' · ')]),
         r.bookingKey
       )}</select>${visits.length > 1 && !r.bookingKey ? '<small>Several visits: please allocate</small>' : ''}</td><td><div class="tng-row-actions">${!r.manual ? button('preview', 'Crop', `data-id="${esc(r.id)}"`, 'small') : ''}${!dup && !E.isExcluded(r) ? button('edit', 'Edit', `data-id="${esc(r.id)}"`, 'small') : ''}${r.manual ? button('remove', 'Remove', `data-id="${esc(r.id)}"`, 'small') : ''}</div></td></tr>`;
@@ -175,6 +186,8 @@
       const r = rows.find(r => r.id === preview);
       if (!r || r.manual)
         return `<div class="tng-preview-empty"><span aria-hidden="true">⌗</span><h3>Your evidence, up close</h3><p>Choose Crop beside a transaction to inspect its source page and adjust the evidence area.</p></div>`;
+      if (showAmountSource && r.amountRect)
+        return `<div class="tng-preview-head"><h3>Amount source · Page ${r.page}</h3><p>Original PDF value <strong>${esc(r.amountText)}</strong></p>${button('preview', 'Edit evidence crop', `data-id="${esc(r.id)}"`, 'small')}</div><div id="tngPageFrame" class="tng-page-frame"><canvas id="tngPageCanvas" aria-label="Statement page ${r.page}"></canvas><div id="tngAmountHighlight" tabindex="-1" role="img" aria-label="Amount highlighted on page ${r.page}"></div></div>`;
       return `<div class="tng-preview-head"><span class="hub-kicker">SOURCE PAGE ${r.page}</span><h3>${esc(r.transactionNo)}</h3><p>Move the frame or drag its corners. Arrow keys move it; Shift + arrows resize it.</p></div><div id="tngPageFrame" class="tng-page-frame"><canvas id="tngPageCanvas" aria-label="Statement page ${r.page}"></canvas><div id="tngCropFrame" tabindex="0" role="group" aria-label="Evidence crop. Arrow keys move; Shift and arrows resize."><i data-tng-corner="nw"></i><i data-tng-corner="ne"></i><i data-tng-corner="sw"></i><i data-tng-corner="se"></i></div></div><div class="tng-crop-fields">${['x', 'y', 'w', 'h'].map(k => `<label>${{ x: 'Left', y: 'Top', w: 'Width', h: 'Height' }[k]}<input type="number" data-tng-rect="${k}" value="${Math.round(r.rect[k] * 10) / 10}" step="0.5" min="${k === 'w' || k === 'h' ? 1 : 0}" aria-label="Crop ${k}"></label>`).join('')}</div><label class="tng-header-check"><input id="tngIncludeHeader" type="checkbox"${includeHeader ? ' checked' : ''}>Include the table headings with each crop</label><div class="actions">${button('reset-crop', 'Reset crop', '', 'small')}${button('png', '↓ Download PNG', exporting ? 'disabled' : '', 'primary')}</div><p class="hint">PDF contents stay on this device. Reattach the same statement when you need source images in a later visit.</p>`;
     }
     function evidenceHTML() {
@@ -248,6 +261,7 @@
         session &&
         rows.find(r => !r.manual && E.sourceKey(session.source.cardKey, r) === pendingSource.key);
       if (r) {
+        showAmountSource = false;
         preview = r.id;
         r.selected = true;
       } else
@@ -458,21 +472,32 @@
         target.width = canvas.width;
         target.height = canvas.height;
         target.getContext('2d').drawImage(canvas, 0, 0);
-        updateFrame();
+        const highlight = $('tngAmountHighlight');
+        if (highlight && r.amountRect) {
+          placeFrame(highlight, r.amountRect, r);
+          if (revealAmount) {
+            revealAmount = false;
+            highlight.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+            highlight.focus({ preventScroll: true });
+          }
+        } else updateFrame();
       } catch (error) {
         if (token === previewToken && a.owner() === account) say(error.message);
       }
+    }
+    function placeFrame(frame, box, r) {
+      Object.assign(frame.style, {
+        left: (box.x / r.width) * 100 + '%',
+        top: (box.y / r.height) * 100 + '%',
+        width: (box.w / r.width) * 100 + '%',
+        height: (box.h / r.height) * 100 + '%',
+      });
     }
     function updateFrame() {
       const r = rows.find(r => r.id === preview),
         frame = $('tngCropFrame');
       if (!r || !frame) return;
-      Object.assign(frame.style, {
-        left: (r.rect.x / r.width) * 100 + '%',
-        top: (r.rect.y / r.height) * 100 + '%',
-        width: (r.rect.w / r.width) * 100 + '%',
-        height: (r.rect.h / r.height) * 100 + '%',
-      });
+      placeFrame(frame, r.rect, r);
       for (const field of document.querySelectorAll('[data-tng-rect]'))
         if (field !== document.activeElement)
           field.value = (Math.round(r.rect[field.dataset.tngRect] * 10) / 10).toString();
@@ -550,8 +575,9 @@
           void download(action).catch(e => say(e.message));
           return;
         }
-        if (action === 'preview') {
+        if (action === 'preview' || action === 'source-amount') {
           preview = b.dataset.id;
+          showAmountSource = revealAmount = action === 'source-amount';
           editing = '';
         }
         if (action === 'manual') {

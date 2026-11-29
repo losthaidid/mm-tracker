@@ -124,6 +124,7 @@
   }
   function validate(d) {
     root.WorkHubNotesEngine?.validate(d);
+    root.WorkHubReadingView?.validate(d.preferences?.readingBookmarks);
     root.WorkHubProceduresEngine?.validate(d);
     root.WorkHubMyDayEngine.validate(d);
     root.WorkHubScheduleEngine?.validate(d);
@@ -170,7 +171,8 @@
     }
     root.WorkHubKnowledgeGarden?.validate(h);
     root.WorkHubPurchasingGuide?.validate(h.tcodes);
-    for (const n of h.notes)
+    for (const n of h.notes) {
+      root.WorkHubKnowledgeTools?.validate(n.relatedArticles);
       if (
         !n.title?.trim() ||
         ![
@@ -186,6 +188,7 @@
         ].every(k => text(n[k] || ''))
       )
         throw Error('Check the knowledge note.');
+    }
     for (const w of h.waiting)
       if (
         !w.title?.trim() ||
@@ -357,6 +360,7 @@
       visualRefinement = null,
       mmKnowledge = null,
       knowledgeGarden = null,
+      knowledgeTools = null,
       purchasingGuide = null,
       taskCompletion = null;
     const reminders = root.WorkHubReminders?.install({
@@ -1455,7 +1459,13 @@
             .includes(search.toLowerCase()) &&
           (!batchA || batchA.matches('notes', n.id))
       );
-      const library = `<div class="rv-library-head"><h2>Knowledge</h2>${btn('note-edit', '＋ New note', '', 'primary')}</div><div class="hub-toolbar"><input id="hubSearch" type="search" value="${esc(search)}" placeholder="Search chapters, SAP fields or notes" aria-label="Search knowledge"></div>${reading?.shelf('knowledge') || ''}${folderPanel}<div class="hub-grid">${chapters.html}${rows.map(n => `<article class="hub-card rv-knowledge-card">${n.tags ? '<span class="hub-kicker">' + esc(n.tags) + '</span>' : ''}<h3 class="hub-sensitive">${esc(n.title)}</h3><p class="hub-sensitive">${esc(n.body.slice(0, 180))}${n.body.length > 180 ? '…' : ''}</p><div class="hub-tags">${n.tcodes ? '<span class="hub-badge">' + esc(n.tcodes) + '</span>' : ''}${n.projectId ? '<span class="hub-meta">' + esc(projectName(n.projectId)) + '</span>' : ''}</div><div class="actions">${btn('note-view', 'Read note', 'data-id="' + esc(n.id) + '"')}${btn('note-edit', 'Edit', 'data-id="' + esc(n.id) + '"', 'small')}</div></article>`).join('')}${rows.length || chapters.html || (!search && knowledgeGarden?.hasChildren()) ? '' : search ? empty('No matching notes', 'Try a different search or open a parent folder.') : empty('No notes in this folder', 'Add a knowledge note or browse a different folder.', btn('note-edit', 'New note'))}</div>`;
+      const tools = knowledgeTools
+        ? '<button type="button" data-kt="map">Related articles map</button>' +
+          (a.can('knowledge', 'export')
+            ? '<button type="button" data-kt="handout">Make handout</button>'
+            : '')
+        : '';
+      const library = `<div class="rv-library-head"><h2>Knowledge</h2><div class="actions">${tools}${btn('note-edit', '＋ New note', '', 'primary')}</div></div><div class="hub-toolbar"><input id="hubSearch" type="search" value="${esc(search)}" placeholder="Search chapters, SAP fields or notes" aria-label="Search knowledge"></div>${reading?.shelf('knowledge') || ''}${folderPanel}<div class="hub-grid">${chapters.html}${rows.map(n => `<article class="hub-card rv-knowledge-card">${n.tags ? '<span class="hub-kicker">' + esc(n.tags) + '</span>' : ''}<h3 class="hub-sensitive">${esc(n.title)}</h3><p class="hub-sensitive">${esc(n.body.slice(0, 180))}${n.body.length > 180 ? '…' : ''}</p><div class="hub-tags">${n.tcodes ? '<span class="hub-badge">' + esc(n.tcodes) + '</span>' : ''}${n.projectId ? '<span class="hub-meta">' + esc(projectName(n.projectId)) + '</span>' : ''}</div><div class="actions">${btn('note-view', 'Read note', 'data-id="' + esc(n.id) + '"')}${btn('note-edit', 'Edit', 'data-id="' + esc(n.id) + '"', 'small')}</div></article>`).join('')}${rows.length || chapters.html || (!search && knowledgeGarden?.hasChildren()) ? '' : search ? empty('No matching notes', 'Try a different search or open a parent folder.') : empty('No notes in this folder', 'Add a knowledge note or browse a different folder.', btn('note-edit', 'New note'))}</div>`;
       return `${mmKnowledge?.tabs() || ''}<section class="hub rv-knowledge">${reading?.layout('knowledge', library) ?? library}</section>`;
     }
     function noteEditor(id = '') {
@@ -3205,6 +3215,7 @@
       mmKnowledge?.mount();
       knowledgeGarden?.sync();
       reading?.sync();
+      knowledgeTools?.sync();
       purchasingGuide?.sync();
       const processAccount = a.cloud().ready ? a.cloud().user?.id || '' : '';
       if (processAccount !== processHubOwner) {
@@ -4553,6 +4564,7 @@
       owner: () => (a.cloud().ready ? a.cloud().user?.id || '' : ''),
       generation: () => a.cloud().generation,
       screen: () => viewTab,
+      canSync: () => a.can('workspace', 'edit'),
       canRead: group => featureVisible(group === 'notes' ? 'notes' : 'knowledge'),
     });
     reading?.register('knowledge-note', {
@@ -4639,6 +4651,45 @@
         viewTab === 'knowledge' && featureVisible('knowledge') && !mmKnowledge?.selected(),
       clearSearch: () => {
         search = '';
+      },
+    });
+    knowledgeTools = root.WorkHubKnowledgeTools?.install({
+      ...learningSession,
+      canRead: () => featureVisible('knowledge'),
+      active: () => viewTab === 'knowledge' && !mmKnowledge?.selected(),
+      find(query) {
+        const terms = query.trim().toLowerCase().split(/\s+/);
+        const notes = data()
+          .notes.filter(note => {
+            const text = [note.title, note.tags, note.tcodes].join(' ').toLowerCase();
+            return terms.every(term => text.includes(term));
+          })
+          .slice(0, 12)
+          .map(note => ({ ref: 'note:' + note.id, title: note.title, label: 'Knowledge note' }));
+        return [...notes, ...(knowledgeGarden?.articleTitles(query, 20 - notes.length) || [])];
+      },
+      title(ref) {
+        const id = ref.slice(ref.indexOf(':') + 1);
+        return ref.startsWith('chapter:')
+          ? knowledgeGarden?.articleTitle(id)
+          : data().notes.find(note => note.id === id)?.title;
+      },
+      async article(ref) {
+        const id = ref.slice(ref.indexOf(':') + 1);
+        const article = ref.startsWith('chapter:')
+          ? await knowledgeGarden?.article(id)
+          : knowledgeNote(id);
+        if (!article) throw Error('This article is unavailable.');
+        return article;
+      },
+      openArticle(ref) {
+        if (!featureVisible('knowledge')) throw Error('Knowledge is unavailable.');
+        if (viewTab !== 'knowledge' || mmKnowledge?.selected()) {
+          mmKnowledge?.showNotebook();
+          navigate('knowledge');
+        }
+        const id = ref.slice(ref.indexOf(':') + 1);
+        return ref.startsWith('chapter:') ? knowledgeGarden?.openArticle(id) : viewNote(id);
       },
     });
     purchasingGuide = root.WorkHubPurchasingGuide?.install({

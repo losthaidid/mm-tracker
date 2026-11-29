@@ -1020,7 +1020,7 @@
             (isSaved
               ? button('edit-process', 'Edit process') + button('duplicate', 'Duplicate')
               : button('keep', 'Save this example'));
-      return `<section id="rehearsalRoot" class="hub rehearsal-workspace process-hub-workspace" data-owner="${esc(owner)}" data-process="${esc(p.id)}" data-theme="${prefs().theme}" data-effects="${prefs().effects}" data-mode="${mode}" data-draft="${!!draft}"><header class="rehearsal-hero"><div><span class="hub-kicker">${draft ? 'CREATE · CONNECT · EXPLAIN' : 'PROCESS / CANVAS WORKSPACE'}</span><h2>${draft ? 'Process canvas' : 'Process Hub'}<span class="ph-title-mark" aria-hidden="true">↗</span></h2><p>${draft ? 'Arrange the flow and maintain every detail in one space. Save when you are ready.' : 'From your own reference to a clear walkthrough. Watch each handoff come to life.'}</p></div><div class="actions">${actions}${mode !== 'normal' ? button('normal', '↙ Normal view') : button('fullscreen', '⛶ Full screen')}${!draft ? (!isPresent ? button('present', '▷ Present') : '') + button('presenter', '▣ Presenter controls') : ''}</div></header><div class="rehearsal-selection"><label>Saved process<select id="rehearsalProcess"${draft ? ' disabled' : ''}>${draft && !rows.some(x => x.id === p.id) ? `<option value="${esc(p.id)}" selected>Unsaved · ${esc(p.name)}</option>` : ''}${rows.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__demo__"${p.id === '__demo__' ? ' selected' : ''}>Sample · Procure to pay</option></select></label><label>Scenario<select id="rehearsalScenario">${p.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === scenarioId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>${isSaved && !isPresent ? button('scenario', 'Edit scenario') + button('scenario-add', '＋ Scenario') : ''}<label>View<select id="processHubView"><option value="normal"${mode === 'normal' ? ' selected' : ''}>Normal</option><option value="full"${mode === 'full' ? ' selected' : ''}>Full screen</option><option value="present"${isPresent ? ' selected' : ''}>Presentation</option></select></label><span class="rehearsal-local-label">${draft ? 'Draft · saved only when you choose Save process' : `${p.steps.length} steps · ${p.scenarios.length} scenarios · ${p.revision ? esc(p.revision) + ' · ' : ''}Looping playback`}</span>${screens ? `<details class="ph-display-panel" data-ph-panel="display"><summary>▣ Presentation display</summary><div>${screens.markup('processPresentationScreen', 'data-rehearsal="screens"')}</div></details>` : ''}</div>${draft ? processFields(p) : `<details class="ph-context-panel" data-ph-panel="context"><summary>Process brief &amp; library actions</summary><div class="ph-library-bar"><div><strong>${esc(p.objective || p.notes || 'Build a process, then explore it at your own pace.')}</strong>${p.processOwner ? `<span>Owner · ${esc(p.processOwner)}</span>` : ''}</div><div class="actions">${!isPresent ? button('archive-view', archived ? 'Show active' : 'Archived processes') : ''}${isSaved && !isPresent ? button('archive', p.archived ? 'Restore process' : 'Archive') + button('export', '↓ Export PDF / Image') : ''}${isSaved && !isPresent ? button('settings', 'Process information') : ''}</div></div></details>`}${workspaceHTML(p, isSaved, isPresent)}<details class="ph-scene-panel" data-ph-panel="scene"><summary>Scene &amp; animation settings</summary><div class="rehearsal-options"><label>Scenery<select id="rehearsalTheme">${[
+      return `<section id="rehearsalRoot" class="hub rehearsal-workspace process-hub-workspace" data-owner="${esc(owner)}" data-process="${esc(p.id)}" data-theme="${prefs().theme}" data-effects="${prefs().effects}" data-mode="${mode}" data-draft="${!!draft}"><header class="rehearsal-hero"><div><span class="hub-kicker">${draft ? 'CREATE · CONNECT · EXPLAIN' : 'PROCESS / CANVAS WORKSPACE'}</span><h2>${draft ? 'Process canvas' : 'Process Hub'}<span class="ph-title-mark" aria-hidden="true">↗</span></h2><p>${draft ? 'Arrange the flow and maintain every detail in one space. Save when you are ready.' : 'From your own reference to a clear walkthrough. Watch each handoff come to life.'}</p></div><div class="actions">${actions}${mode !== 'normal' ? button('normal', '↙ Normal view') : button('fullscreen', '⛶ Full screen')}${!draft ? (!isPresent ? button('present', '▷ Present') : '') + button('presenter', '▣ Presenter controls') : ''}</div></header><div class="rehearsal-selection"><label>Saved process<select id="rehearsalProcess"${draft ? ' disabled' : ''}>${draft && !rows.some(x => x.id === p.id) ? `<option value="${esc(p.id)}" selected>Unsaved · ${esc(p.name)}</option>` : ''}${rows.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__demo__"${p.id === '__demo__' ? ' selected' : ''}>Sample · Procure to pay</option></select></label><label>Scenario<select id="rehearsalScenario">${p.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === scenarioId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>${isSaved && !isPresent ? button('scenario', 'Edit scenario') + button('scenario-add', '＋ Scenario') : ''}<label>View<select id="processHubView"><option value="normal"${mode === 'normal' ? ' selected' : ''}>Normal</option><option value="full"${mode === 'full' ? ' selected' : ''}>Full screen</option><option value="present"${isPresent ? ' selected' : ''}>Presentation</option></select></label><span class="rehearsal-local-label">${draft ? 'Draft · saved only when you choose Save process' : `${p.steps.length} steps · ${p.scenarios.length} scenarios · ${p.revision ? esc(p.revision) + ' · ' : ''}Looping playback`}</span>${screens ? `<details class="ph-display-panel" data-ph-panel="display"><summary>▣ Presentation display</summary><div>${screens.markup('processPresentationScreen', 'data-rehearsal="screens"')}</div></details>` : ''}</div>${draft ? processFields(p) : `<details class="ph-context-panel" data-ph-panel="context"><summary>Process brief &amp; library actions</summary><div class="ph-library-bar"><div><strong>${esc(p.objective || p.notes || 'Build a process, then explore it at your own pace.')}</strong>${p.processOwner ? `<span>Owner · ${esc(p.processOwner)}</span>` : ''}</div><div class="actions">${!isPresent ? button('archive-view', archived ? 'Show active' : 'Archived processes') : ''}${isSaved && !isPresent ? button('archive', p.archived ? 'Restore process' : 'Archive') + button('export', '↓ Export process') : ''}${isSaved && !isPresent ? button('settings', 'Process information') : ''}</div></div></details>`}${workspaceHTML(p, isSaved, isPresent)}<details class="ph-scene-panel" data-ph-panel="scene"><summary>Scene &amp; animation settings</summary><div class="rehearsal-options"><label>Scenery<select id="rehearsalTheme">${[
         ['desk', 'Cosy desk'],
         ['blueprint', 'Blueprint'],
         ['control', 'Control room'],
@@ -1297,11 +1297,13 @@
       if (draft) throw Error('Save the process before exporting.');
       a.openModal(
         'Export process',
-        `<form id="processHubExport" data-owner="${esc(owner)}"><p>Export <strong>${esc(model().name)}</strong>.</p><label>File format<select name="format"><option value="pdf">PDF · diagram and step-by-step guide</option><option value="png">PNG image · complete process diagram</option><option value="pdf-zip">PDF in ZIP · alternative download</option></select></label><label>PDF detail level<select name="scope"><option value="audience">User handout · explanations and outcomes</option><option value="reference">Full reference · technical details and scenarios</option></select></label><p class="hub-meta">Private presenter notes are included only in Full reference. Images contain the diagram, step titles and routes. Large diagrams are scaled to fit.</p><div class="modal-actions"><button type="button" data-hub="close">Cancel</button><button type="submit" class="primary">Prepare file</button><span id="processHubExportReady"></span></div><p id="processHubExportStatus" role="status"></p></form>`
+        `<form id="processHubExport" data-owner="${esc(owner)}"><p>Export <strong>${esc(model().name)}</strong>.</p><label>File format<select name="format"><option value="pdf">PDF · diagram and step-by-step guide</option><option value="png">PNG image · complete process diagram</option><option value="pdf-zip">PDF in ZIP · alternative download</option><option value="video">Video · animated walkthrough</option></select></label><label id="processExportPdfScope">PDF detail level<select name="scope"><option value="audience">User handout · explanations and outcomes</option><option value="reference">Full reference · technical details and scenarios</option></select></label><p id="processExportStaticHint" class="hub-meta">Private presenter notes are included only in Full reference. Images contain the diagram, step titles and routes. Large diagrams are scaled to fit.</p><p id="processExportVideoHint" class="hub-meta" hidden>Records one run of the current route at the selected playback speed. Keep this WorkHub tab visible until the video is ready.</p><div class="modal-actions"><button type="button" data-hub="close">Cancel</button><button type="submit" class="primary">Prepare file</button><span id="processHubExportReady"></span></div><p id="processHubExportStatus" role="status"></p></form>`
       );
     }
     async function exportProcess(form) {
       guard(form.dataset.owner);
+      if (a.can && !a.can('processhub', 'export'))
+        throw Error('Your account cannot export processes.');
       if (exporting) return;
       if (exportUrl) {
         URL.revokeObjectURL(exportUrl);
@@ -1314,7 +1316,11 @@
         scope = form.elements.namedItem('scope').value;
       if (draft || p.id === '__demo__') throw Error('Save your process before exporting.');
       const alive = () =>
-        a.ready() && identity === a.owner() && form.isConnected && form.closest('dialog')?.open;
+        a.ready() &&
+        identity === a.owner() &&
+        form.isConnected &&
+        form.closest('dialog')?.open &&
+        (!a.can || a.can('processhub', 'export'));
       const submit = form.querySelector('[type="submit"]');
       exporting = true;
       submit.disabled = true;
@@ -1324,14 +1330,28 @@
         const file = await root.WorkHubProcessFiles.export(p, {
           format: kind,
           scope,
-          state: E.copy(a.state()),
+          state: kind === 'video' ? undefined : E.copy(a.state()),
+          route: kind === 'video' && route?.entries.length ? E.copy(route) : undefined,
+          speed: prefs().speed,
+          scenarioName: scenario(p).name,
           alive,
+          progress(seconds) {
+            if (alive())
+              $('processHubExportStatus').textContent =
+                'Recording walkthrough · ' + seconds + ' s remaining';
+          },
         });
         if (!alive()) return;
         const filename =
           (p.name.replace(/[^a-z0-9._-]+/gi, '-').slice(0, 70) || 'Process') +
           '-process.' +
-          (kind === 'pdf-zip' ? 'zip' : kind);
+          (kind === 'pdf-zip'
+            ? 'zip'
+            : kind === 'video'
+              ? file.type.startsWith('video/mp4')
+                ? 'mp4'
+                : 'webm'
+              : kind);
         exportUrl = URL.createObjectURL(file);
         const link = document.createElement('a');
         link.href = exportUrl;
@@ -1342,9 +1362,12 @@
             ? 'Download PDF'
             : kind === 'pdf-zip'
               ? 'Download PDF ZIP'
-              : 'Download PNG';
+              : kind === 'video'
+                ? 'Download video'
+                : 'Download PNG';
         $('processHubExportReady').replaceChildren(link);
         if (
+          kind !== 'video' &&
           a.saveDriveFile &&
           a.can?.('files', 'create') &&
           a.can('files', 'export') &&
@@ -3434,7 +3457,9 @@
       if (event.target.id === 'processHubExport') {
         event.preventDefault();
         void exportProcess(event.target).catch(err => {
-          if (event.target.dataset.owner === a.owner()) a.tell(err.message, true);
+          if (event.target.dataset.owner !== a.owner() || !event.target.isConnected) return;
+          $('processHubExportStatus').textContent = err.message;
+          a.tell(err.message, true);
         });
         return;
       }
@@ -3455,6 +3480,13 @@
       }
     });
     document.addEventListener('change', event => {
+      if (event.target.matches('#processHubExport select[name="format"]')) {
+        const format = event.target.value;
+        $('processExportPdfScope').hidden = !format.startsWith('pdf');
+        $('processExportVideoHint').hidden = format !== 'video';
+        $('processExportStaticHint').hidden = format === 'video';
+        return;
+      }
       const el = event.target,
         id = el.id;
       try {

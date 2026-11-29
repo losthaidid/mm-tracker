@@ -14,6 +14,40 @@
       (hash, char) => (Math.imul(hash, 31) + char.codePointAt(0)) | 0,
       0
     );
+  const kinds = ['personal-note', 'knowledge-note', 'knowledge-chapter', 'configuration-guide'];
+  const keyFor = (kind, id) => kind + '|' + id;
+  const validArticle = id =>
+    typeof id === 'string' && id.length > 0 && id.length <= 100 && !/[\x00-\x1f]/.test(id);
+  const validPlace = p =>
+    p &&
+    Number.isFinite(p.progress) &&
+    p.progress >= 0 &&
+    p.progress <= 1 &&
+    Number.isFinite(p.offset) &&
+    p.offset >= 0 &&
+    p.offset <= 1000000 &&
+    Number.isInteger(p.index) &&
+    p.index >= -1 &&
+    (p.key === null || Number.isInteger(p.key));
+  function validate(entries) {
+    if (entries === undefined) return;
+    if (
+      !Array.isArray(entries) ||
+      entries.length > 8192 ||
+      new Set(entries.map(row => row?.id)).size !== entries.length ||
+      entries.some(
+        row =>
+          !row ||
+          !kinds.includes(row.kind) ||
+          !validArticle(row.articleId) ||
+          row.id !== keyFor(row.kind, row.articleId) ||
+          !Number.isSafeInteger(row.updated) ||
+          row.updated < 0 ||
+          !(row.position === null || validPlace(row.position))
+      )
+    )
+      throw Error('Check the reading bookmarks.');
+  }
 
   function install(a) {
     const narrow = root.matchMedia?.('(max-width: 860px)');
@@ -30,38 +64,102 @@
       actions,
       actionMarkup,
       headings = [],
-      blocks = [];
+      blocks = [],
+      migrationQueued = false;
 
     const slot = group => document.querySelector('[data-rv-slot="' + group + '"]');
     const storageKey = () => 'workhub.reading.bookmarks.v1:' + account;
     const accessible = group => !!account && a.canRead(group);
     const same = (a, b) => a.kind === b.kind && a.id === b.id;
-    function bookmarks() {
+    function localBookmarks() {
       if (!account) return [];
       try {
         const value = JSON.parse(root.localStorage.getItem(storageKey()));
         return Array.isArray(value)
           ? value.filter(
               item =>
-                item &&
-                sources.has(item.kind) &&
-                typeof item.id === 'string' &&
-                Number.isFinite(item.position?.progress) &&
-                Number.isFinite(item.position?.offset) &&
-                Number.isInteger(item.position?.index)
+                item && sources.has(item.kind) && validArticle(item.id) && validPlace(item.position)
             )
           : [];
       } catch {
         return [];
       }
     }
+    const synced = () => !!account && a.canSync?.();
+    const sharedBookmarks = () => a.state().preferences.readingBookmarks || [];
+    function bookmarks() {
+      const local = localBookmarks();
+      if (!synced()) return local;
+      const shared = sharedBookmarks();
+      const keys = new Set(shared.map(row => row.id));
+      return [...shared]
+        .filter(row => row.position && sources.has(row.kind))
+        .sort((a, b) => b.updated - a.updated)
+        .map(({ articleId, kind, position }) => ({ id: articleId, kind, position }))
+        .concat(local.filter(row => !keys.has(keyFor(row.kind, row.id))));
+    }
+    const bookmarkRecord = (entry, position, updated) => ({
+      id: keyFor(entry.kind, entry.id),
+      kind: entry.kind,
+      articleId: entry.id,
+      position,
+      updated,
+    });
+    function migrateBookmarks() {
+      if (!synced() || migrationQueued || !localBookmarks().length) return;
+      const who = account,
+        version = generation;
+      migrationQueued = true;
+      Promise.resolve().then(() => {
+        try {
+          if (a.owner() !== who || a.generation() !== version || !synced()) return;
+          const known = new Set(sharedBookmarks().map(row => row.id));
+          const records = localBookmarks()
+            .filter(row => !known.has(keyFor(row.kind, row.id)))
+            .map(row => bookmarkRecord(row, row.position, 0));
+          if (
+            records.length &&
+            !a.mutate(d => {
+              d.preferences.readingBookmarks = [
+                ...(d.preferences.readingBookmarks || []),
+                ...records,
+              ];
+            })
+          )
+            return;
+          root.localStorage.removeItem(storageKey());
+        } catch {
+          // Keep the browser copy available after a failed sync.
+        } finally {
+          migrationQueued = false;
+        }
+      });
+    }
     function editBookmarks(entry, remove = false) {
-      const other = bookmarks().filter(item => !same(item, entry));
-      const next = remove ? other : [entry, ...other];
       try {
-        root.localStorage.setItem(storageKey(), JSON.stringify(next));
-      } catch {
-        a.tell('This browser could not save the bookmark.', true);
+        if (synced()) {
+          const current = sharedBookmarks();
+          const id = keyFor(entry.kind, entry.id);
+          const previous = current.find(row => row.id === id);
+          const other = current.filter(row => row.id !== id);
+          const record = bookmarkRecord(
+            entry,
+            remove ? null : entry.position,
+            Math.max(Date.now(), (previous?.updated || 0) + 1)
+          );
+          if (
+            !a.mutate(d => {
+              d.preferences.readingBookmarks = [...other, record];
+            })
+          )
+            return false;
+        } else {
+          const other = localBookmarks().filter(item => !same(item, entry));
+          const next = remove ? other : [entry, ...other];
+          root.localStorage.setItem(storageKey(), JSON.stringify(next));
+        }
+      } catch (error) {
+        a.tell(error.message || 'The bookmark could not be saved.', true);
         return false;
       }
       paintBookmarkControls();
@@ -199,7 +297,7 @@
       );
     }
     function position() {
-      const top = viewport.scrollTop;
+      const top = bounds(viewport.scrollTop, 0, limitScroll());
       const edge = viewport.getBoundingClientRect().top + 16;
       const index = blocks.findLastIndex(block => block.getBoundingClientRect().top <= edge + 1);
       const block = blocks[index];
@@ -305,6 +403,8 @@
         generation = version;
         refreshShelves();
       }
+      migrateBookmarks();
+      refreshShelves();
       if (!current) return;
       if (
         !accessible(current.group) ||
@@ -330,6 +430,7 @@
           current.top = viewport.scrollTop;
         }
       }
+      paintBookmarkControls();
     }
     function open(kind, id, content, refresh) {
       sync();
@@ -464,5 +565,5 @@
     };
   }
 
-  root.WorkHubReadingView = Object.freeze({ install });
+  root.WorkHubReadingView = Object.freeze({ install, validate });
 })(window);

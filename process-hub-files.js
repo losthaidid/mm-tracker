@@ -122,7 +122,7 @@
     }
     return [...list, ...p.steps.filter(s => !seen.has(s.id))];
   }
-  function diagram(process) {
+  function drawDiagram(process) {
     const p = E.normalize(process),
       canvas = document.createElement('canvas');
     canvas.width = 1600;
@@ -304,7 +304,190 @@
       56,
       canvas.height - 25
     );
-    return canvas;
+    return {
+      canvas,
+      scale,
+      x: 56 - minX * scale,
+      y: 20 - minY * scale,
+      graphTop: header,
+      graphHeight: graphHeight + 40,
+    };
+  }
+  const diagram = process => drawDiagram(process).canvas;
+  const videoFormats = ['video/webm;codecs=vp8', 'video/mp4', 'video/webm'];
+  const supportsVideo = () =>
+    typeof root.HTMLCanvasElement?.prototype.captureStream === 'function' &&
+    typeof root.MediaRecorder === 'function' &&
+    videoFormats.some(type => root.MediaRecorder.isTypeSupported(type));
+  async function video(p, { route, speed, scenarioName, alive, progress }) {
+    if (!supportsVideo())
+      throw Error(
+        'This browser cannot record the walkthrough. Open WorkHub in a browser with canvas video recording.'
+      );
+    const entries = route?.entries || E.plan(p, p.scenarios[0]).entries;
+    if (!entries.length) throw Error('Choose a scenario with at least one playable step.');
+    const rate = Number.isFinite(speed) && speed > 0 ? speed : 1;
+    const total = entries.reduce((n, entry) => n + (entry.duration * 1000) / rate, 0);
+    const screen = document.createElement('canvas');
+    screen.width = 1280;
+    screen.height = 720;
+    const c = context(screen);
+    const art = drawDiagram(p);
+    const boardScale = Math.min(814 / art.canvas.width, 616 / art.graphHeight);
+    const boardX = 28 + (814 - art.canvas.width * boardScale) / 2;
+    const boardY = 76 + (616 - art.graphHeight * boardScale) / 2;
+    const coordinate = (x, y) => ({
+      x: boardX + (art.x + x * art.scale) * boardScale,
+      y: boardY + (art.y + y * art.scale) * boardScale,
+    });
+    const steps = new Map(p.steps.map(step => [step.id, step]));
+    let index = 0,
+      stepStart = 0;
+    function draw(within = 0) {
+      const entry = entries[index],
+        from = steps.get(entry.id),
+        to = steps.get(entry.nextId);
+      const phase = Math.min(1, within / ((entry.duration * 1000) / rate));
+      c.fillStyle = '#f4f4ed';
+      c.fillRect(0, 0, screen.width, screen.height);
+      c.fillStyle = '#e1ece3';
+      c.fillRect(0, 0, screen.width, 66);
+      c.font = font(26, true);
+      c.fillStyle = ink;
+      c.fillText(p.name, 28, 42, 880);
+      c.font = font(19, true);
+      c.fillText(`${index + 1} / ${entries.length}`, 1076, 42, 175);
+      c.drawImage(
+        art.canvas,
+        0,
+        art.graphTop,
+        art.canvas.width,
+        art.graphHeight,
+        boardX,
+        boardY,
+        art.canvas.width * boardScale,
+        art.graphHeight * boardScale
+      );
+      const highlight = entry.outcome === 'failure' ? '#aa4039' : '#24725f';
+      if (from) {
+        const origin = coordinate(from.x, from.y),
+          factor = art.scale * boardScale;
+        c.strokeStyle = highlight;
+        c.lineWidth = 4;
+        c.strokeRect(origin.x, origin.y, 210 * factor, 100 * factor);
+      }
+      if (from && to && phase >= 0.5) {
+        const position = E.point(from, to, (phase - 0.5) * 2, E.connector(p, from.id, to.id));
+        const marker = coordinate(position.x, position.y);
+        c.fillStyle = highlight;
+        c.beginPath();
+        c.arc(marker.x, marker.y, 7, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.fillStyle = '#fffefa';
+      c.fillRect(854, 84, 398, 608);
+      c.fillStyle = highlight;
+      c.font = font(17, true);
+      c.fillText(
+        entry.outcome === 'failure' ? 'EXCEPTION ROUTE' : scenarioName || 'WALKTHROUGH',
+        878,
+        119,
+        350
+      );
+      let y = 161;
+      c.fillStyle = ink;
+      c.font = font(27, true);
+      for (const line of wrap(c, entry.title, 350).slice(0, 5)) {
+        c.fillText(line, 878, y);
+        y += 34;
+      }
+      y += 17;
+      c.font = font(20);
+      const copy = from?.audienceText || from?.instruction || from?.expected || '';
+      const lines = wrap(c, copy, 350);
+      const capacity = Math.floor((630 - y) / 27);
+      for (const [i, line] of lines.slice(0, capacity).entries()) {
+        c.fillText(
+          i === capacity - 1 && lines.length > capacity ? line.slice(0, -1) + '…' : line,
+          878,
+          y
+        );
+        y += 27;
+      }
+      c.fillStyle = '#e1ece3';
+      c.fillRect(878, 658, 350, 6);
+      c.fillStyle = highlight;
+      c.fillRect(878, 658, 350 * phase, 6);
+    }
+    const stream = screen.captureStream(24);
+    const mimeType = videoFormats.find(type => root.MediaRecorder.isTypeSupported(type));
+    try {
+      const recorder = new root.MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2400000 });
+      draw();
+      return await new Promise((resolve, reject) => {
+        let frame = 0,
+          first,
+          failed,
+          bytes = 0,
+          stopped = false,
+          reported = -1;
+        const chunks = [];
+        const stop = error => {
+          if (stopped) return;
+          stopped = true;
+          failed = error;
+          cancelAnimationFrame(frame);
+          document.removeEventListener('visibilitychange', visibility);
+          if (recorder.state !== 'inactive') recorder.stop();
+          else reject(error || Error('The browser stopped recording.'));
+        };
+        const visibility = () => {
+          if (document.hidden) stop(Error('Keep the WorkHub tab visible while recording.'));
+        };
+        recorder.ondataavailable = event => {
+          if (!event.data.size) return;
+          bytes += event.data.size;
+          if (bytes > 96 * 1024 * 1024)
+            stop(
+              Error('This recording is too large. Choose a shorter route or faster playback speed.')
+            );
+          else chunks.push(event.data);
+        };
+        recorder.onerror = () => stop(Error('The browser could not record the walkthrough.'));
+        recorder.onstop = () => {
+          cancelAnimationFrame(frame);
+          document.removeEventListener('visibilitychange', visibility);
+          if (failed || !bytes) reject(failed || Error('No video frames were recorded.'));
+          else resolve(new Blob(chunks, { type: recorder.mimeType || mimeType }));
+        };
+        function tick(now) {
+          if (alive && !alive()) return stop(Error('Export cancelled.'));
+          first ??= now;
+          const elapsed = now - first;
+          let remaining = (entries[index].duration * 1000) / rate;
+          while (index + 1 < entries.length && elapsed - stepStart >= remaining) {
+            stepStart += remaining;
+            index++;
+            remaining = (entries[index].duration * 1000) / rate;
+          }
+          draw(elapsed - stepStart);
+          const seconds = Math.ceil(Math.max(0, total - elapsed) / 1000);
+          if (seconds !== reported) {
+            reported = seconds;
+            progress?.(seconds);
+          }
+          if (elapsed >= total) stop();
+          else frame = requestAnimationFrame(tick);
+        }
+        recorder.start(1000);
+        document.addEventListener('visibilitychange', visibility);
+        frame = requestAnimationFrame(tick);
+      });
+    } finally {
+      stream.getTracks().forEach(track => track.stop());
+      screen.width = art.canvas.width = 1;
+      screen.height = art.canvas.height = 1;
+    }
   }
   async function pdf(p, options) {
     if (!pdfLibrary)
@@ -479,6 +662,7 @@
     if (!p.steps.length) throw Error('Add at least one process step before exporting.');
     await document.fonts?.ready;
     if (options.alive && !options.alive()) throw Error('Export cancelled.');
+    if (options.format === 'video') return video(p, options);
     if (options.format === 'pdf' || options.format === 'pdf-zip') {
       const file = await pdf(p, {
         ...options,
@@ -499,5 +683,12 @@
       canvas.height = 1;
     }
   }
-  root.WorkHubProcessFiles = { export: exportFile, wrap, stepSections, diagram, ordered };
+  root.WorkHubProcessFiles = {
+    export: exportFile,
+    supportsVideo,
+    wrap,
+    stepSections,
+    diagram,
+    ordered,
+  };
 })(window);

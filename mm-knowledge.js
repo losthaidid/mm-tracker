@@ -327,6 +327,10 @@
       render,
       sync,
       mount: () => english?.mount(),
+      showNotebook() {
+        if (mode === 'english') english?.flush();
+        mode = 'notes';
+      },
       selected,
       patchRender() {
         sync();

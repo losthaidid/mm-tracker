@@ -10,7 +10,7 @@
       pending,
       failure = false;
     function load(refresh) {
-      if (data || pending || failure) return;
+      if (data || pending || failure) return pending;
       pending = Promise.resolve()
         .then(() =>
           root.fetch('./learning/' + file + '?v=20261123-1', { credentials: 'same-origin' })
@@ -30,6 +30,7 @@
           pending = null;
           refresh();
         });
+      return pending;
     }
     return {
       get rows() {

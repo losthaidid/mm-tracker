@@ -34,11 +34,35 @@
   function sameRecords(a, b) {
     return equal(recordData(a), recordData(b));
   }
+  function mergeReadingBookmarks(local, remote) {
+    const byId = new Map();
+    for (const row of [
+      ...(local === missing ? [] : local),
+      ...(remote === missing ? [] : remote),
+    ]) {
+      const previous = byId.get(row.id);
+      if (
+        !previous ||
+        row.updated > previous.updated ||
+        (row.updated === previous.updated &&
+          (row.position === null
+            ? previous.position !== null
+            : previous.position !== null && stable(row) > stable(previous)))
+      )
+        byId.set(row.id, row);
+    }
+    return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  }
   function merge(base, local, remote) {
     const conflicts = [];
     function combine(b, l, r, path) {
       if (equal(l, b)) return r;
       if (equal(r, b) || equal(l, r)) return l;
+      if (
+        path === 'preferences.readingBookmarks' &&
+        [b, l, r].every(value => value === missing || Array.isArray(value))
+      )
+        return mergeReadingBookmarks(l, r);
       if (l === missing || r === missing || b === missing) {
         conflicts.push(path);
         return l;

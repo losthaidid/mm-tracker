@@ -7189,3 +7189,85 @@ test('November wishlist: splitting a legacy tracked booking replaces its old cal
   assert.deepEqual(copy(saved.map(row=>[row.title,row.seconds])), [['Legacy stopwatch',3600],['Other actual work',1800]]);
   assert.equal(saved[0].end, saved[1].start);
 });
+
+test('Knowledge tools connect related notes both ways and print chosen sections with live source links', async t => {
+  const { api, document, window } = await app(t);
+  provideLearningContent(window);
+  const note = (id, title, body, testing) => ({
+    id, title, body, testing, tags: '', tcodes: '', configuration: '', errors: '',
+    projectId: '', ticketId: '', itemId: '',
+  });
+  api.mutate(d => {
+    d.workhub.notes.push(
+      note('release-notes', 'Release checklist', 'List the changes.', 'Verify the affected reports.'),
+      note('handover-guide', 'Handover guide', 'Explain the next action.', 'Confirm the owner.')
+    );
+  });
+  api.showTab('knowledge');
+  await settle();
+  const press = (action, value) => document.querySelector('[data-kt="' + action + '"]' +
+    (value === undefined ? '' : '[data-value="' + value + '"]')).click();
+  press('map');
+  press('center', 'note:release-notes');
+  press('connect', 'note:handover-guide');
+  assert.deepEqual(copy(api.state().workhub.notes[0].relatedArticles), ['note:handover-guide']);
+  assert.match(document.querySelector('.kt-map-links').textContent, /Handover guide/);
+  press('center', 'note:handover-guide');
+  assert.match(document.querySelector('.kt-map-links').textContent, /Release checklist/);
+  api.closeModal();
+  press('handout');
+  press('pick', 'note:release-notes');
+  await settle();
+  press('add', '1');
+  press('pick', 'note:handover-guide');
+  await settle();
+  press('add', '0');
+  press('up', '1');
+  let printed;
+  window.print = () => {
+    printed = document.getElementById('ktPrint').cloneNode(true);
+    window.dispatchEvent(new window.Event('afterprint'));
+  };
+  document.getElementById('ktTitle').value = 'Before the handover';
+  press('print');
+  assert.equal(printed.querySelector('h1').textContent, 'Before the handover');
+  assert.deepEqual([...printed.querySelectorAll('section h2')].map(node => node.textContent),
+    ['Situation, cause and solution', 'Testing checklist']);
+  assert.match(printed.textContent, /Explain the next action/);
+  assert.match(printed.textContent, /Verify the affected reports/);
+  assert.doesNotMatch(printed.textContent, /List the changes|Confirm the owner/);
+  const source = printed.querySelector('a').hash;
+  api.closeModal();
+  api.showTab('home');
+  window.location.hash = source;
+  window.dispatchEvent(new window.Event('hashchange'));
+  await settle();
+  assert.equal(document.getElementById('rvTitle').textContent, 'Handover guide');
+});
+
+test('Account bookmarks migrate from browser storage and merge distinct edits and deletions', async t => {
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const key = 'workhub.reading.bookmarks.v1:' + owner;
+  const position = { index: 0, key: 12, offset: 0, progress: 0 };
+  const { api, window, db } = await app(t, {
+    storage: { [key]: JSON.stringify([{ id: 'existing', kind: 'personal-note', position }]) },
+  });
+  await settle();
+  await api.flushCloud();
+  const rows = api.state().preferences.readingBookmarks;
+  assert.equal(rows[0].articleId, 'existing');
+  assert.equal(window.localStorage.getItem(key), null);
+  assert.equal(db.row.document.data.preferences.readingBookmarks[0].articleId, 'existing');
+  const record = (articleId, updated, position) => ({
+    id: 'personal-note|' + articleId, articleId, kind: 'personal-note', updated, position,
+  });
+  const doc = readingBookmarks => ({ data: { preferences: { readingBookmarks } } });
+  const merged = window.MMTrackerMerge.merge(
+    doc(undefined),
+    doc([record('a', 1, position), record('b', 2, position)]),
+    doc([record('c', 3, position), record('a', 4, null)])
+  );
+  assert.equal(merged.conflicts.length, 0);
+  assert.deepEqual(copy(merged.data.preferences.readingBookmarks.map(row => [row.articleId, row.position === null])),
+    [['a', true], ['b', false], ['c', false]]);
+});

@@ -46,6 +46,33 @@
           '</option>'
       )
       .join('');
+  const formats = [
+    ['bold', '<strong>B</strong>', 'Bold', 'B'],
+    ['italic', '<em>I</em>', 'Italic', 'I'],
+    ['highlight', '<mark>Highlight</mark>', 'Highlight', 'Shift+H'],
+    ['strike', '<del>S</del>', 'Strikethrough', 'Shift+X'],
+    ['code', '<code>&lt;/&gt;</code>', 'Inline code', 'Shift+J'],
+    ['heading', 'H', 'Heading', 'Alt+1'],
+    ['bullet', '• List', 'Bullet list', 'Alt+7'],
+    ['check', '☑ Checklist', 'Checklist', 'Alt+9'],
+    ['link', 'Link', 'Link', 'Shift+K'],
+    ['table', 'Table', 'Insert or edit table', 'Shift+Enter'],
+  ];
+  const toolbar = formats
+    .map(([kind, icon, label, key]) =>
+      btn(
+        'format',
+        icon,
+        `data-format="${kind}" aria-label="${label}" title="${label} (Ctrl or ⌘ + ${key})" aria-keyshortcuts="Control+${key} Meta+${key}"`
+      )
+    )
+    .join('');
+  const shortcutList = formats
+    .map(
+      ([, , label, key]) =>
+        `<div><dt>${label}</dt><dd><kbd>${key.replaceAll('+', ' + ')}</kbd></dd></div>`
+    )
+    .join('');
   function install(a) {
     const $ = id => document.getElementById(id);
     let owner = '',
@@ -54,6 +81,7 @@
       filter = 'all',
       sort = 'updated',
       editor = null,
+      tableDraft = null,
       timer = 0,
       signature = '',
       returnFocus = null;
@@ -67,6 +95,7 @@
         $('notesRoom')?.remove();
         if ($('ntBookForm')) a.closeModal();
         editor = null;
+        tableDraft = null;
         owner = next;
         query = notebookId = signature = '';
         filter = 'all';
@@ -449,19 +478,16 @@
         '</span></div><label class="nt-sr-only" for="ntTitle">Note title</label><input id="ntTitle" name="title" class="nt-title hub-sensitive" maxlength="180" placeholder="Note title" value="' +
         esc(draft.title) +
         '"><div class="nt-format-bar" role="group" aria-label="Note formatting">' +
-        btn('format', '<strong>B</strong>', 'data-format="bold" aria-label="Bold text"') +
-        btn('format', '<em>I</em>', 'data-format="italic" aria-label="Italic text"') +
-        btn('format', 'H', 'data-format="heading" aria-label="Heading"') +
-        btn('format', '☷', 'data-format="bullet" aria-label="Bullet list"') +
-        btn('format', '☑', 'data-format="check" aria-label="Checklist"') +
-        btn('format', '↗', 'data-format="link" aria-label="Website link"') +
+        toolbar +
         '<span class="nt-format-spacer"></span>' +
         btn('preview', 'Preview', 'aria-pressed="false" id="ntPreviewButton"') +
-        '</div><label class="nt-sr-only" for="ntBody">Note content</label><textarea id="ntBody" class="nt-body hub-sensitive" name="body" maxlength="32767" placeholder="Start anywhere. A thought, a plan, something worth remembering…">' +
+        '</div><fieldset id="ntTableEditor" class="nt-table-editor" hidden></fieldset><label class="nt-sr-only" for="ntBody">Note content</label><textarea id="ntBody" class="nt-body hub-sensitive" name="body" maxlength="32767" placeholder="Write your note…">' +
         esc(draft.body) +
         '</textarea><div id="ntPreview" class="nt-preview hub-sensitive" hidden></div><div class="nt-writing-footer"><span id="ntWords">' +
         (draft.body.trim().match(/\S+/g) || []).length +
-        ' words</span><span>Formatting uses simple Markdown · Ctrl / ⌘ + S to save</span></div><details class="nt-details"><summary>Notebook, tags & linked work</summary><div class="nt-detail-grid"><label>Notebook<select name="notebookId">' +
+        ' words</span><details class="nt-shortcuts"><summary>Keyboard shortcuts</summary><p>Hold Ctrl on Windows or ⌘ on Mac together with these keys.</p><dl>' +
+        shortcutList +
+        '<div><dt>Save note</dt><dd><kbd>S</kbd></dd></div></dl></details></div><details class="nt-details"><summary>Notebook, tags & linked work</summary><div class="nt-detail-grid"><label>Notebook<select name="notebookId">' +
         options(store().notebooks, draft.notebookId, 'Loose pages') +
         '</select></label><label>Tags, separated by commas<input name="tags" maxlength="300" value="' +
         esc(draft.tags) +
@@ -487,17 +513,20 @@
       history();
       room.addEventListener('cancel', event => {
         event.preventDefault();
-        close();
+        if (tableDraft) closeTable();
+        else close();
       });
       $('ntTitle').focus({ preventScroll: true });
       if (editor.dirty) dirty();
     }
     function close() {
       if (!editor) return true;
+      if (tableDraft && !applyTable()) return false;
       if (!flush()) return false;
       $('notesRoom')?.close();
       $('notesRoom')?.remove();
       editor = null;
+      tableDraft = null;
       clearTimeout(timer);
       if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       return true;
@@ -573,36 +602,216 @@
           '<p class="nt-placeholder">Your words will appear here.</p>';
       else $('ntBody').focus({ preventScroll: true });
     }
+    function replaceText(value, from, to, selectionStart = 0, selectionEnd = value.length) {
+      const body = $('ntBody');
+      if (body.value.length - (to - from) + value.length > E.LIMITS.body) {
+        status('This change would exceed the note’s length limit.', true);
+        return false;
+      }
+      body.setRangeText(value, from, to, 'end');
+      body.setSelectionRange(from + selectionStart, from + selectionEnd);
+      body.focus({ preventScroll: true });
+      dirty();
+      return true;
+    }
+    const marks = {
+      bold: ['**', 'bold text'],
+      italic: ['*', 'italic text'],
+      highlight: ['==', 'highlighted text'],
+      strike: ['~~', 'text to strike through'],
+      code: ['`', 'code'],
+    };
+    const prefixes = { heading: '# ', bullet: '- ', check: '- [ ] ' };
     function format(kind) {
-      const t = $('ntBody'),
-        start = t.selectionStart,
-        end = t.selectionEnd,
-        selection = t.value.slice(start, end);
-      let value;
-      if (kind === 'heading' || kind === 'bullet' || kind === 'check') {
-        const from = t.value.lastIndexOf('\n', start - 1) + 1,
-          prefix = { heading: '# ', bullet: '- ', check: '- [ ] ' }[kind];
-        value = t.value
-          .slice(from, end)
-          .split('\n')
-          .map(line => prefix + line)
+      const body = $('ntBody');
+      if (!body || body.hidden || tableDraft) return;
+      const { selectionStart: start, selectionEnd: end, value } = body;
+      const selection = value.slice(start, end);
+      if (kind === 'table') {
+        openTable();
+      } else if (Object.hasOwn(prefixes, kind)) {
+        const from = start ? value.lastIndexOf('\n', start - 1) + 1 : 0;
+        const nextLine = value.indexOf('\n', selection.endsWith('\n') ? end - 1 : end);
+        const to = nextLine === -1 ? value.length : nextLine;
+        const lines = value.slice(from, to).split('\n');
+        const prefix = prefixes[kind];
+        const remove = lines.every(line => !line.trim() || line.startsWith(prefix));
+        const formatted = lines
+          .map(line => {
+            if (!line && lines.length > 1) return line;
+            if (remove && line) return line.slice(prefix.length);
+            return prefix + line.replace(/^(?:#{1,3}\s+|[-*]\s+\[[ xX]\]\s*|[-*]\s+)/, '');
+          })
           .join('\n');
-        t.setRangeText(value, from, end, 'select');
-      } else {
-        const [before, after, placeholder] = {
-          bold: ['**', '**', 'bold text'],
-          italic: ['*', '*', 'italic text'],
-          link: ['[', '](https://example.com)', 'link text'],
-        }[kind];
-        value = before + (selection || placeholder) + after;
-        t.setRangeText(value, start, end, 'select');
-        t.setSelectionRange(
-          start + before.length,
-          start + before.length + (selection || placeholder).length
+        replaceText(formatted, from, to, start === end ? formatted.length : 0);
+      } else if (kind === 'link') {
+        const label = selection.replace(/\s+/g, ' ').replace(/[\[\]]/g, '') || 'link text';
+        const placeholder = 'https://example.com';
+        const text = '[' + label + '](' + placeholder + ')';
+        replaceText(
+          text,
+          start,
+          end,
+          selection ? label.length + 3 : 1,
+          selection ? text.length - 1 : label.length + 1
+        );
+      } else if (Object.hasOwn(marks, kind)) {
+        const [mark, placeholder] = marks[kind];
+        const delimited = (left, right) => {
+          if (!left.endsWith(mark) || !right.startsWith(mark)) return false;
+          if (kind !== 'italic') return true;
+          return left.match(/\*+$/)[0].length % 2 === 1 && right.match(/^\*+/)[0].length % 2 === 1;
+        };
+        if (delimited(value.slice(0, start), value.slice(end))) {
+          replaceText(selection, start - mark.length, end + mark.length);
+          return;
+        }
+        if (selection.length > 2 * mark.length && delimited(selection, selection)) {
+          replaceText(selection.slice(mark.length, -mark.length), start, end);
+          return;
+        }
+        const valueToFormat = selection || placeholder;
+        const formatted = valueToFormat
+          .split('\n')
+          .map(line => (line.trim() ? mark + line + mark : line))
+          .join('\n');
+        const multiLine = formatted.includes('\n');
+        replaceText(
+          formatted,
+          start,
+          end,
+          multiLine ? 0 : mark.length,
+          multiLine ? formatted.length : formatted.length - mark.length
         );
       }
-      t.focus({ preventScroll: true });
-      dirty();
+    }
+    function tableGrid(focusRow = 0, focusColumn = 0) {
+      const panel = $('ntTableEditor');
+      const { rows, divider } = tableDraft;
+      panel.innerHTML =
+        '<legend>' +
+        (tableDraft.existing ? 'Edit table' : 'Insert table') +
+        '</legend>' +
+        '<div class="nt-table-scroll"><table aria-label="Table cells"><tbody>' +
+        rows
+          .map(
+            (row, r) =>
+              '<tr>' +
+              row
+                .map((value, c) => {
+                  const tag = r === 0 ? 'th' : 'td';
+                  return (
+                    '<' +
+                    tag +
+                    '><input data-nt-row="' +
+                    r +
+                    '" data-nt-column="' +
+                    c +
+                    '" aria-label="' +
+                    (r === 0 ? 'Header' : 'Row ' + r) +
+                    ', column ' +
+                    (c + 1) +
+                    '" placeholder="' +
+                    (r === 0 ? 'Column ' + (c + 1) : '') +
+                    '" value="' +
+                    esc(value) +
+                    '"></' +
+                    tag +
+                    '>'
+                  );
+                })
+                .join('') +
+              '</tr>'
+          )
+          .join('') +
+        '</tbody></table></div>' +
+        '<div class="nt-actions">' +
+        btn('table-row', 'Add row', rows.length >= 100 ? 'disabled' : '') +
+        btn('table-column', 'Add column', divider.length >= 20 ? 'disabled' : '') +
+        btn('table-remove-row', 'Remove last row', rows.length === 1 ? 'disabled' : '') +
+        btn('table-remove-column', 'Remove last column', divider.length === 1 ? 'disabled' : '') +
+        btn('table-cancel', 'Cancel') +
+        btn(
+          'table-apply',
+          tableDraft.existing ? 'Apply changes' : 'Insert table',
+          '',
+          'nt-primary'
+        ) +
+        '</div>';
+      panel
+        .querySelector(`[data-nt-row="${focusRow}"][data-nt-column="${focusColumn}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    function openTable() {
+      const body = $('ntBody');
+      const grid = E.tableAt(body.value, body.selectionStart);
+      if (grid && (grid.rows.length > 100 || grid.divider.length > 20)) {
+        status('This table can be edited in the note text.', true);
+        return;
+      }
+      tableDraft = {
+        from: grid?.from ?? body.selectionStart,
+        to: grid?.to ?? body.selectionEnd,
+        rows: grid?.rows || [
+          ['Column 1', 'Column 2'],
+          ['', ''],
+          ['', ''],
+        ],
+        divider: grid?.divider || ['---', '---'],
+        existing: !!grid,
+      };
+      $('ntTableEditor').hidden = false;
+      body.disabled = true;
+      for (const control of $('ntEditorForm').querySelectorAll(
+        '[data-nt="format"], #ntPreviewButton'
+      ))
+        control.disabled = true;
+      tableGrid();
+    }
+    function closeTable() {
+      tableDraft = null;
+      $('ntTableEditor').replaceChildren();
+      $('ntTableEditor').hidden = true;
+      $('ntBody').disabled = false;
+      for (const control of $('ntEditorForm').querySelectorAll(
+        '[data-nt="format"], #ntPreviewButton'
+      ))
+        control.disabled = false;
+      $('ntBody').focus({ preventScroll: true });
+    }
+    function applyTable() {
+      const { rows, divider, from, to, existing } = tableDraft;
+      const body = $('ntBody');
+      const rowText = row =>
+        '| ' +
+        row
+          .map(cell => cell.replace(/\\.|\|/g, token => (token === '|' ? '\\|' : token)))
+          .join(' | ') +
+        ' |';
+      const text = [rows[0], divider, ...rows.slice(1)].map(rowText).join('\n');
+      const before = !existing && from && !body.value.slice(0, from).endsWith('\n') ? '\n\n' : '';
+      const after = !existing && to < body.value.length && body.value[to] !== '\n' ? '\n\n' : '';
+      if (!replaceText(before + text + after, from, to)) return false;
+      closeTable();
+      return true;
+    }
+    function resizeTable(action) {
+      const { rows, divider } = tableDraft;
+      if (action === 'table-row' && rows.length < 100) {
+        rows.push(Array(divider.length).fill(''));
+        tableGrid(rows.length - 1, 0);
+      } else if (action === 'table-column' && divider.length < 20) {
+        divider.push('---');
+        rows.forEach(row => row.push(''));
+        tableGrid(0, divider.length - 1);
+      } else if (action === 'table-remove-row' && rows.length > 1) {
+        rows.pop();
+        tableGrid(rows.length - 1, 0);
+      } else if (action === 'table-remove-column' && divider.length > 1) {
+        divider.pop();
+        rows.forEach(row => row.pop());
+        tableGrid(0, divider.length - 1);
+      }
     }
     function exportDraft() {
       read();
@@ -640,6 +849,11 @@
       if (action === 'close') close();
       if (action === 'save') flush();
       if (action === 'format') format(el.dataset.format);
+      if (tableDraft && action.startsWith('table-')) {
+        if (action === 'table-apply') applyTable();
+        else if (action === 'table-cancel') closeTable();
+        else resizeTable(action);
+      }
       if (action === 'preview') preview();
       if (action === 'focus') {
         const on = $('notesRoom').classList.toggle('nt-focus');
@@ -657,6 +871,7 @@
         flush();
       }
       if (action === 'history') {
+        if (tableDraft) closeTable();
         const version = editor.draft.history.find(v => v.id === id);
         if (version) {
           $('ntTitle').value = version.title;
@@ -696,6 +911,11 @@
       });
     });
     document.addEventListener('input', event => {
+      const cell = event.target.closest('#ntTableEditor [data-nt-row]');
+      if (cell && tableDraft) {
+        tableDraft.rows[cell.dataset.ntRow][cell.dataset.ntColumn] = cell.value;
+        return;
+      }
       if (event.target.id === 'ntSearch') {
         query = event.target.value;
         paintList();
@@ -734,7 +954,7 @@
     document.addEventListener('submit', event => {
       if (event.target.id === 'ntEditorForm') {
         event.preventDefault();
-        flush();
+        if (!tableDraft || applyTable()) flush();
       }
       if (event.target.id === 'ntBookForm') {
         event.preventDefault();
@@ -758,18 +978,38 @@
       }
     });
     document.addEventListener('keydown', event => {
-      if (!editor || !event.target.closest('#notesRoom')) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-        event.preventDefault();
-        flush();
-      }
       if (
-        (event.ctrlKey || event.metaKey) &&
-        ['b', 'i'].includes(event.key.toLowerCase()) &&
-        event.target.id === 'ntBody'
+        !editor ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        !event.target.closest?.('#notesRoom')
+      )
+        return;
+      if (
+        tableDraft &&
+        event.key === 'Enter' &&
+        event.target.matches('[data-nt-row]') &&
+        !event.ctrlKey &&
+        !event.metaKey
       ) {
         event.preventDefault();
-        format(event.key.toLowerCase() === 'b' ? 'bold' : 'italic');
+        const { ntRow, ntColumn } = event.target.dataset;
+        $('ntTableEditor')
+          .querySelector(`[data-nt-row="${Number(ntRow) + 1}"][data-nt-column="${ntColumn}"]`)
+          ?.focus();
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey) || event.getModifierState('AltGraph')) return;
+      const key = (event.code?.match(/^(?:Key|Digit)([A-Z0-9])$/)?.[1] || event.key).toLowerCase();
+      if (key === 's' && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        if (!tableDraft || applyTable()) flush();
+      } else if (event.target.id === 'ntBody') {
+        const chord = (event.altKey ? 'alt+' : '') + (event.shiftKey ? 'shift+' : '') + key;
+        const action = formats.find(([, , , shortcut]) => shortcut.toLowerCase() === chord);
+        if (!action) return;
+        event.preventDefault();
+        if (!event.repeat) format(action[0]);
       }
     });
     document.addEventListener('visibilitychange', () => {

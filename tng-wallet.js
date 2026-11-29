@@ -173,13 +173,12 @@
           i => i.y >= top && i.y < end && i.x >= bounds[0] - scale && i.x < bounds.at(-1)
         );
         // Left edges retain wrapped/overflowing text in its actual column; balances never enter Amount.
-        const cells = labels.map((_, c) =>
+        const cellItems = labels.map((_, c) =>
           content
             .filter(i => i.x >= bounds[c] - 0.1 && i.x < bounds[c + 1] - 0.1)
             .sort((a, b) => a.y - b.y || a.x - b.x)
-            .map(i => i.str)
-            .join(' ')
         );
+        const cells = cellItems.map(items => items.map(item => item.str).join(' '));
         const postedDate = E.date(cells[0]),
           detailDate = E.date(cells[5]),
           type = cells[2],
@@ -230,6 +229,8 @@
           entry: '',
           exit: '',
           amountCents,
+          amountRect: E.valueRect(cellItems[6], page),
+          amountText: cells[6],
           kind: classification,
           category:
             classification === 'toll' ? 'toll' : classification === 'parking' ? 'parking' : 'other',

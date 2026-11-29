@@ -49,6 +49,10 @@ test('eWallet: wrapped references, header-free continuation pages and amount col
   assert.equal(result.rows[0].amountCents, 166);
   assert.equal(result.rows[1].amountCents, 100000);
   assert.equal(result.rows[3].amountCents, 240);
+  assert.equal(result.rows[3].amountText, 'RM2.40');
+  assert.equal(result.rows[3].page, 2);
+  assert.equal(result.rows[3].amountRect.x, 669);
+  assert.ok(result.rows[3].amountRect.x + result.rows[3].amountRect.w < 750.31);
   assert.ok(result.rows.every(r => r.section === 'ewallet' && r.headerPage === 1 && !r.errors.length));
   assert.deepEqual(result.rows.map(r => r.kind), ['toll', 'reload', 'credit', 'toll', 'other', 'transfer', 'unsuccessful', 'unsupported']);
   assert.ok(result.rows.every(r => E.rectangle(r.rect, r.width, r.height)));
