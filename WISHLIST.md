@@ -11,6 +11,7 @@ Selection numbers in this section refer to the November 29 website ideas.
 | Selection | Enhancement | Saved scope |
 | --- | --- | --- |
 | 18 | Split a recorded session | In Work Stopwatch, split a saved session into separate time entries and assign each part to the correct task or record. For example, reassign 30 minutes of a 90-minute session to a second task. |
+| 30 | Park interruptions | In Focus Mode, jot down a thought or request without leaving the session. Review parked items afterward and turn any selected item into a task. |
 
 ## Pending website enhancements · 8 November 2026
 
