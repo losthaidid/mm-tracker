@@ -1655,3 +1655,40 @@ body.process-hub-full-open #view *::after {
   font-size: 12px;
   color: var(--hub-muted);
 }
+
+.ph-video-job {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--hub-border);
+  border-radius: 10px;
+  background: var(--hub-surface);
+  color: var(--hub-text);
+}
+.ph-video-job-text,
+.ph-video-job-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
+}
+.ph-video-job-text {
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+.ph-video-job [data-ph-video-status] {
+  color: var(--hub-muted);
+}
+.ph-video-job button,
+.ph-video-job a {
+  min-height: 36px;
+  padding: 0.4rem 0.65rem;
+}
+.ph-video-job a {
+  display: inline-flex;
+  align-items: center;
+}

@@ -3,7 +3,10 @@
 (function (root) {
   'use strict';
   const E = root.WorkHubRehearsalEngine;
-  const base = new URL('./', document.currentScript?.src || document.baseURI);
+  const base = new URL(
+    './',
+    root.document?.currentScript?.src || root.document?.baseURI || root.location.href
+  );
   let pdfLibrary;
   const ink = '#24453e',
     muted = '#61776f',
@@ -394,24 +397,25 @@
     return canvas;
   }
   const videoFormats = ['video/webm;codecs=vp8', 'video/mp4', 'video/webm'];
-  const supportsVideo = () =>
+  const supportsRecording = () =>
     typeof root.HTMLCanvasElement?.prototype.captureStream === 'function' &&
     typeof root.MediaRecorder === 'function' &&
     videoFormats.some(type => root.MediaRecorder.isTypeSupported(type));
-  async function video(p, { route, speed, scenarioName, alive, progress }) {
-    if (!supportsVideo())
-      throw Error(
-        'This browser cannot record the walkthrough. Open WorkHub in a browser with canvas video recording.'
-      );
+  const supportsWorkerVideo = () =>
+    typeof root.Worker === 'function' &&
+    typeof root.OffscreenCanvas === 'function' &&
+    typeof root.VideoEncoder === 'function';
+  const supportsVideo = () => supportsWorkerVideo() || supportsRecording();
+  const videoSettings = { width: 1920, height: 1080, frameRate: 30, maxBytes: 96 * 1024 * 1024 };
+  function videoScene(p, screen, { route, speed, scenarioName }) {
     const entries = route?.entries || E.plan(p, p.scenarios[0]).entries;
     if (!entries.length) throw Error('Choose a scenario with at least one playable step.');
     const rate = Number.isFinite(speed) && speed > 0 ? speed : 1;
     const total = entries.reduce((n, entry) => n + (entry.duration * 1000) / rate, 0);
-    const screen = document.createElement('canvas');
-    screen.width = 1920;
-    screen.height = 1080;
+    screen.width = videoSettings.width;
+    screen.height = videoSettings.height;
     const c = context(screen);
-    c.scale(1.5, 1.5);
+    c.scale(screen.width / 1280, screen.height / 720);
     const sequence = ordered(p);
     const keys = new Map(sequence.map((step, i) => [step.id, String(i + 1).padStart(2, '0')]));
     const graph = diagramPainter(c, p, sequence, keys);
@@ -550,18 +554,85 @@
       c.fillStyle = highlight;
       c.fillRect(textX, 656, textWidth * phase, 7);
     }
-    const frameRate = 30;
+    const targetRate = (videoSettings.maxBytes * 8 * 0.85) / (total / 1000);
+    const bitrate = clamp(Math.round(targetRate), 2400000, 8000000);
+    return {
+      total,
+      bitrate,
+      draw(elapsed) {
+        let duration = (entries[index].duration * 1000) / rate;
+        while (index + 1 < entries.length && elapsed - stepStart >= duration) {
+          stepStart += duration;
+          index++;
+          duration = (entries[index].duration * 1000) / rate;
+        }
+        draw(elapsed - stepStart);
+      },
+    };
+  }
+  function encodeVideo(p, { route, speed, scenarioName, alive, signal, progress }) {
+    let worker;
+    try {
+      worker = new root.Worker(
+        new URL('process-video-worker.js?v=20261129-video-background-1', base)
+      );
+    } catch {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve, reject) => {
+      let timer,
+        settled = false;
+      const finish = (error, file) => {
+        if (settled) return;
+        settled = true;
+        clearInterval(timer);
+        signal?.removeEventListener('abort', cancel);
+        worker.terminate();
+        if (error) reject(error);
+        else resolve(file);
+      };
+      const cancel = () => finish(Error('Export cancelled.'));
+      timer = setInterval(() => {
+        if (alive && !alive()) cancel();
+      }, 250);
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (signal?.aborted || (alive && !alive())) return cancel();
+      worker.onerror = () => finish(null, null);
+      worker.onmessage = ({ data }) => {
+        if (alive && !alive()) return cancel();
+        if (data.type === 'progress') progress?.(data.seconds);
+        else if (data.type === 'done') finish(null, data.file);
+        else if (data.type === 'unsupported') finish(null, null);
+        else if (data.type === 'error') finish(Error(data.message));
+      };
+      try {
+        worker.postMessage({ process: p, options: { route, speed, scenarioName } });
+      } catch (error) {
+        finish(error);
+      }
+    });
+  }
+  async function recordVideo(p, options) {
+    if (!supportsRecording())
+      throw Error(
+        'This browser cannot record the walkthrough. Try exporting from desktop Chrome or Edge.'
+      );
+    const { alive, progress, signal } = options;
+    const { frameRate, maxBytes } = videoSettings;
+    const screen = document.createElement('canvas');
+    const scene = videoScene(p, screen, options);
     const stream = screen.captureStream(frameRate);
-    const maxBytes = 96 * 1024 * 1024;
-    const targetRate = (maxBytes * 8 * 0.85) / (total / 1000);
-    const videoBitsPerSecond = clamp(Math.round(targetRate), 2400000, 8000000);
     const mimeType = videoFormats.find(type => root.MediaRecorder.isTypeSupported(type));
     try {
-      const recorder = new root.MediaRecorder(stream, { mimeType, videoBitsPerSecond });
-      draw();
+      const recorder = new root.MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: scene.bitrate,
+      });
+      scene.draw(0);
       return await new Promise((resolve, reject) => {
         let frame = 0,
           first,
+          pausedAt,
           lastDraw = -Infinity,
           failed,
           bytes = 0,
@@ -574,11 +645,24 @@
           failed = error;
           cancelAnimationFrame(frame);
           document.removeEventListener('visibilitychange', visibility);
+          signal?.removeEventListener('abort', cancel);
           if (recorder.state !== 'inactive') recorder.stop();
           else reject(error || Error('The browser stopped recording.'));
         };
+        const cancel = () => stop(Error('Export cancelled.'));
         const visibility = () => {
-          if (document.hidden) stop(Error('Keep the WorkHub tab visible while recording.'));
+          if (document.hidden && recorder.state === 'recording') {
+            pausedAt = performance.now();
+            recorder.pause();
+            cancelAnimationFrame(frame);
+            progress?.(null);
+          } else if (!document.hidden && recorder.state === 'paused') {
+            if (first !== undefined) first += performance.now() - pausedAt;
+            pausedAt = undefined;
+            reported = -1;
+            recorder.resume();
+            frame = requestAnimationFrame(tick);
+          }
         };
         recorder.ondataavailable = event => {
           if (failed || !event.data.size) return;
@@ -596,6 +680,7 @@
         recorder.onstop = () => {
           cancelAnimationFrame(frame);
           document.removeEventListener('visibilitychange', visibility);
+          signal?.removeEventListener('abort', cancel);
           if (failed || !bytes) reject(failed || Error('No video frames were recorded.'));
           else resolve(new Blob(chunks, { type: recorder.mimeType || mimeType }));
         };
@@ -603,37 +688,41 @@
           if (alive && !alive()) return stop(Error('Export cancelled.'));
           first ??= now;
           const elapsed = now - first;
-          let remaining = (entries[index].duration * 1000) / rate;
-          while (index + 1 < entries.length && elapsed - stepStart >= remaining) {
-            stepStart += remaining;
-            index++;
-            remaining = (entries[index].duration * 1000) / rate;
-          }
-          if (now - lastDraw >= 1000 / frameRate - 1 || elapsed >= total) {
+          if (now - lastDraw >= 1000 / frameRate - 1 || elapsed >= scene.total) {
             try {
-              draw(elapsed - stepStart);
+              scene.draw(elapsed);
             } catch (error) {
               stop(error);
               return;
             }
             lastDraw = now;
           }
-          const seconds = Math.ceil(Math.max(0, total - elapsed) / 1000);
+          const seconds = Math.ceil(Math.max(0, scene.total - elapsed) / 1000);
           if (seconds !== reported) {
             reported = seconds;
             progress?.(seconds);
           }
-          if (elapsed >= total) stop();
+          if (elapsed >= scene.total) stop();
           else frame = requestAnimationFrame(tick);
         }
         recorder.start(1000);
         document.addEventListener('visibilitychange', visibility);
-        frame = requestAnimationFrame(tick);
+        signal?.addEventListener('abort', cancel, { once: true });
+        if (signal?.aborted) cancel();
+        else if (document.hidden) visibility();
+        else frame = requestAnimationFrame(tick);
       });
     } finally {
       stream.getTracks().forEach(track => track.stop());
       screen.width = screen.height = 1;
     }
+  }
+  async function video(p, options) {
+    if (supportsWorkerVideo()) {
+      const file = await encodeVideo(p, options);
+      if (file) return file;
+    }
+    return recordVideo(p, options);
   }
   async function pdf(p, options) {
     if (!pdfLibrary)
@@ -832,9 +921,11 @@
   root.WorkHubProcessFiles = {
     export: exportFile,
     supportsVideo,
+    videoSettings,
+    videoScene,
     wrap,
     stepSections,
     diagram,
     ordered,
   };
-})(window);
+})(globalThis);

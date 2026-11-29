@@ -13,7 +13,7 @@ function hub(t, initial = {}, rich = false, adapter = {}) {
   window.URL.createObjectURL = () => 'blob:test-export'; window.URL.revokeObjectURL = () => {};
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
-  for (const f of ['rehearsal-engine.js', 'process-sentences-engine.js', 'process-sentences.js', 'process-hub-files.js', 'process-canvas-art.js', 'process-inspector.js', 'process-shortcuts.js', ...(rich?['process-canvas.js']:[]), 'audience-view.js', 'presentation-screen.js', 'presenter.js', 'rehearsal.js']) window.eval(source(f));
+  for (const f of ['rehearsal-engine.js', 'process-sentences-engine.js', 'process-sentences.js', 'process-hub-files.js', 'process-video-jobs.js', 'process-canvas-art.js', 'process-inspector.js', 'process-shortcuts.js', ...(rich?['process-canvas.js']:[]), 'audience-view.js', 'presentation-screen.js', 'presenter.js', 'rehearsal.js']) window.eval(source(f));
   const E = window.WorkHubRehearsalEngine, F = window.WorkHubProcessFiles;
   let state = { projects: [], tickets: [], specs: [], workhub: { processes: [], notes: [], tcodes: { records: [] }, ...initial } };
   E.upgrade(state);
@@ -815,4 +815,51 @@ test('November wishlist: private presentation questions stay on the bookmarked s
   assert.equal(h.writes.length, 0);
   action('question-remove');
   assert.equal(panel.querySelector('[data-presenter-questions]').hidden, true);
+});
+
+test('video export survives closing the dialog and changing screens, with automatic download and cancellation', async t => {
+  const h = hub(t);
+  const toolbar = h.document.createElement('div');
+  toolbar.id = 'hubToolbar';
+  h.document.body.prepend(toolbar);
+  const downloads = [];
+  h.window.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+  let request;
+  h.F.export = (process, options) => new Promise(resolve => { request = { process, options, resolve }; });
+  const begin = async (label = 'Record and download') => {
+    await h.click('export');
+    const form = h.document.getElementById('processHubExport');
+    const format = form.elements.namedItem('format');
+    format.value = 'video';
+    format.dispatchEvent(new h.window.Event('change', { bubbles: true }));
+    assert.equal(form.querySelector('[type="submit"]').textContent, label);
+    form.dispatchEvent(new h.window.Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    assert.equal(form.querySelector('[data-hub="close"]').textContent, 'Continue in background');
+    h.document.getElementById('modal').close();
+    h.account.active = false;
+    h.render();
+    assert.equal(request.options.alive(), true);
+    assert.ok(h.document.getElementById('processVideoJob'));
+  };
+  await h.click('keep');
+  await begin();
+  request.options.progress(8);
+  assert.match(h.document.getElementById('processVideoJob').textContent, /8 s of walkthrough left/);
+  request.resolve(new Blob(['video'], { type: 'video/webm' }));
+  await settle();
+  const ready = h.document.querySelector('#processVideoJob a[download]');
+  assert.match(ready.download, /-process\.webm$/);
+  assert.deepEqual(downloads, [ready.download]);
+
+  h.account.active = true;
+  h.render();
+  await begin('Record again');
+  h.document.querySelector('#processVideoJob [data-ph-video-dismiss]').click();
+  assert.equal(request.options.signal.aborted, true);
+  assert.equal(request.options.alive(), false);
+  request.resolve(new Blob(['video'], { type: 'video/webm' }));
+  await settle();
+  assert.equal(h.document.getElementById('processVideoJob'), null);
+  assert.equal(downloads.length, 1);
 });

@@ -9,6 +9,7 @@
       );
   const ICONS = E.TYPE_ICONS;
   function install(a) {
+    const videoJobs = root.WorkHubProcessVideoJobs?.install(a);
     let selection = new Set(),
       selectionMode = false,
       selectionProcess = '',
@@ -1297,7 +1298,7 @@
       if (draft) throw Error('Save the process before exporting.');
       a.openModal(
         'Export process',
-        `<form id="processHubExport" data-owner="${esc(owner)}"><p>Export <strong>${esc(model().name)}</strong>.</p><label>File format<select name="format"><option value="pdf">PDF · diagram and step-by-step guide</option><option value="png">PNG image · complete process diagram</option><option value="pdf-zip">PDF in ZIP · alternative download</option><option value="video">Video · 1080p animated walkthrough</option></select></label><label id="processExportPdfScope">PDF detail level<select name="scope"><option value="audience">User handout · explanations and outcomes</option><option value="reference">Full reference · technical details and scenarios</option></select></label><p id="processExportStaticHint" class="hub-meta">Private presenter notes are included only in Full reference. Images contain the diagram, step titles and routes. Large diagrams are scaled to fit.</p><p id="processExportVideoHint" class="hub-meta" hidden>The camera follows each step in 1080p at your selected playback speed. Keep this tab visible until the video is ready.</p><div class="modal-actions"><button type="button" data-hub="close">Cancel</button><button type="submit" class="primary">Prepare file</button><span id="processHubExportReady"></span></div><p id="processHubExportStatus" role="status"></p></form>`
+        `<form id="processHubExport" data-owner="${esc(owner)}" data-process="${esc(model().id)}"><p>Export <strong>${esc(model().name)}</strong>.</p><label>File format<select name="format"><option value="pdf">PDF · diagram and step-by-step guide</option><option value="png">PNG image · complete process diagram</option><option value="pdf-zip">PDF in ZIP · alternative download</option><option value="video">Video · 1080p animated walkthrough</option></select></label><label id="processExportPdfScope">PDF detail level<select name="scope"><option value="audience">User handout · explanations and outcomes</option><option value="reference">Full reference · technical details and scenarios</option></select></label><p id="processExportStaticHint" class="hub-meta">Private presenter notes are included only in Full reference. Images contain the diagram, step titles and routes. Large diagrams are scaled to fit.</p><p id="processExportVideoHint" class="hub-meta" hidden>The camera follows each step in 1080p. You can close this dialog while WorkHub prepares the download. Keep the WorkHub tab open.</p><div class="modal-actions"><button type="button" data-hub="close">Cancel</button><button type="submit" class="primary">Prepare file</button><span id="processHubExportReady"></span></div><p id="processHubExportStatus" role="status"></p></form>`
       );
     }
     async function exportProcess(form) {
@@ -1315,6 +1316,14 @@
         kind = form.elements.namedItem('format').value,
         scope = form.elements.namedItem('scope').value;
       if (draft || p.id === '__demo__') throw Error('Save your process before exporting.');
+      if (kind === 'video') {
+        if (!videoJobs) throw Error('Reload WorkHub to use video export.');
+        return videoJobs.start(p, {
+          route: route?.entries.length ? E.copy(route) : undefined,
+          speed: prefs().speed,
+          scenarioName: scenario(p).name,
+        });
+      }
       const alive = () =>
         a.ready() &&
         identity === a.owner() &&
@@ -1330,28 +1339,14 @@
         const file = await root.WorkHubProcessFiles.export(p, {
           format: kind,
           scope,
-          state: kind === 'video' ? undefined : E.copy(a.state()),
-          route: kind === 'video' && route?.entries.length ? E.copy(route) : undefined,
-          speed: prefs().speed,
-          scenarioName: scenario(p).name,
+          state: E.copy(a.state()),
           alive,
-          progress(seconds) {
-            if (alive())
-              $('processHubExportStatus').textContent =
-                'Recording walkthrough · ' + seconds + ' s remaining';
-          },
         });
         if (!alive()) return;
         const filename =
           (p.name.replace(/[^a-z0-9._-]+/gi, '-').slice(0, 70) || 'Process') +
           '-process.' +
-          (kind === 'pdf-zip'
-            ? 'zip'
-            : kind === 'video'
-              ? file.type.startsWith('video/mp4')
-                ? 'mp4'
-                : 'webm'
-              : kind);
+          (kind === 'pdf-zip' ? 'zip' : kind);
         exportUrl = URL.createObjectURL(file);
         const link = document.createElement('a');
         link.href = exportUrl;
@@ -1362,12 +1357,9 @@
             ? 'Download PDF'
             : kind === 'pdf-zip'
               ? 'Download PDF ZIP'
-              : kind === 'video'
-                ? 'Download video'
-                : 'Download PNG';
+              : 'Download PNG';
         $('processHubExportReady').replaceChildren(link);
         if (
-          kind !== 'video' &&
           a.saveDriveFile &&
           a.can?.('files', 'create') &&
           a.can('files', 'export') &&
@@ -1708,6 +1700,7 @@
     }
     function mount() {
       resetOwner();
+      videoJobs?.mount();
       sentences?.sync();
       presenter?.sync();
       if (a.active && !a.active()) {
@@ -3485,6 +3478,15 @@
         $('processExportPdfScope').hidden = !format.startsWith('pdf');
         $('processExportVideoHint').hidden = format !== 'video';
         $('processExportStaticHint').hidden = format === 'video';
+        if (format === 'video') videoJobs?.paintForm();
+        else {
+          const form = event.target.form;
+          form.querySelector('[type="submit"]').textContent = 'Prepare file';
+          form.querySelector('[type="submit"]').disabled = exporting;
+          form.querySelector('[data-hub="close"]').textContent = 'Cancel';
+          $('processHubExportStatus').textContent = '';
+          $('processHubExportReady').replaceChildren();
+        }
         return;
       }
       const el = event.target,
