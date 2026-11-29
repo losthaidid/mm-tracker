@@ -13,6 +13,7 @@ Selection numbers in this section refer to the November 29 website ideas.
 | 18 | Split a recorded session | In Work Stopwatch, split a saved session into separate time entries and assign each part to the correct task or record. For example, reassign 30 minutes of a 90-minute session to a second task. |
 | 30 | Park interruptions | In Focus Mode, jot down a thought or request without leaving the session. Review parked items afterward and turn any selected item into a task. |
 | 45 | Bookmark questions as they come up | In Presentation Mode, privately save a question against the current step and jump back to that step during Q&A. |
+| 78 | Add a clickable PDF table of contents | In PDF tools, select where each section starts, give it a title, and export a PDF with navigable bookmarks. |
 
 ## Pending website enhancements · 8 November 2026
 
