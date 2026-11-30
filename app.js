@@ -439,6 +439,8 @@ function renderSpecs() {
 
 /** Use the shared dialog and decorate linked feature controls after its HTML is inserted. */
 function openModal(title, body) {
+  const modal = $('modal');
+  const previous = modal.open ? window.WorkHubPopups?.capture(modal) : null;
   $('modal').classList.toggle('pi-dialog', body.includes('data-pi-room'));
   $('modal').classList.toggle('um-dialog', body.includes('class="um-room"'));
   $('modal').classList.toggle('standup-dialog', body.includes('class="standup-report"'));
@@ -458,8 +460,9 @@ function openModal(title, body) {
     'ticket-dialog',
     !!$('modalBody').querySelector('[data-ticket-detail],.ticket-editor')
   );
-  if (!$('modal').open) $('modal').showModal();
+  if (!modal.open) modal.showModal();
   updateSelectAllControls();
+  window.WorkHubPopups?.refresh(modal, previous);
 }
 
 /** A field definition becomes one labelled HTML control. Preserve each name: saveEdit reads it by name. */
@@ -11729,6 +11732,11 @@ if (!CLOUD_MODE) {
     temporary = true;
   }
 }
+$('modal').addEventListener('cancel', event => {
+  if (event.defaultPrevented) return;
+  event.preventDefault();
+  closeModal();
+});
 $('modal').addEventListener('close', () => {
   if (CLOUD_MODE && cloud.refreshDeferred) void retryCloud();
 });

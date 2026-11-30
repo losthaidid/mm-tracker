@@ -516,13 +516,21 @@
         if (tableDraft) closeTable();
         else close();
       });
+      root.WorkHubPopups?.track(room, {
+        dirty: () => !!(editor?.dirty || tableDraft),
+        pause: () => clearTimeout(timer),
+        resume: () => {
+          if (room.isConnected && editor?.dirty) timer = setTimeout(flush, 1100);
+        },
+        dismiss: close,
+      });
       $('ntTitle').focus({ preventScroll: true });
       if (editor.dirty) dirty();
     }
-    function close() {
+    function close(discard = false) {
       if (!editor) return true;
-      if (tableDraft && !applyTable()) return false;
-      if (!flush()) return false;
+      if (!discard && tableDraft && !applyTable()) return false;
+      if (!discard && !flush()) return false;
       $('notesRoom')?.close();
       $('notesRoom')?.remove();
       editor = null;

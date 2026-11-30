@@ -274,6 +274,7 @@
         event.preventDefault();
         close();
       });
+      root.WorkHubPopups?.track(room, { dirty: () => false });
       room.addEventListener('submit', e => e.preventDefault());
     }
     async function open() {
