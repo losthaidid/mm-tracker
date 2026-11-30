@@ -175,7 +175,10 @@
           ) +
           button('evening', labeled('close', d.closed ? 'Review day’s close' : 'Close my day')) +
           button('settings', labeled('effects', 'Effects & hours')) +
-          button('layout', labeled('layout', 'Arrange dashboard')),
+          button('layout', labeled('layout', 'Arrange dashboard')) +
+          (root.WorkHubEnhancements && a.can('tasks', 'create')
+            ? '<button type="button" data-whx="paste">Paste tasks</button>'
+            : ''),
       });
     }
     function toolbar() {

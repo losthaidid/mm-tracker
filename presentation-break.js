@@ -16,6 +16,17 @@
       chosenScreen = null,
       generation = 0,
       draft = { message: '', complete: 'Ready to continue', minutes: 5, scene: 'coast' };
+    const remote = root.WorkHubBreakRemote?.install(a, (action, minutes) => {
+      if (action === 'end') return end();
+      if (!session) return;
+      const reference = session.pausedAt ?? Date.now();
+      session.end = Math.min(
+        reference + 180 * 60000,
+        Math.max(reference, session.end) + minutes * 60000
+      );
+      session.complete = false;
+      sync();
+    });
     const text = (element, value) => {
       if (element && element.textContent !== value) element.textContent = value;
     };
@@ -27,6 +38,7 @@
     }
     function end(restore = true) {
       generation++;
+      remote?.closeHost();
       session = null;
       if (audience) {
         if (document.fullscreenElement && audience.contains(document.fullscreenElement))
@@ -47,6 +59,7 @@
         draft = { message: '', complete: 'Ready to continue', minutes: 5, scene: 'coast' };
         chosenScreen = screenDetails = null;
       }
+      remote?.sync(session, audience);
       if (!audience || !session) return;
       const seconds = Math.max(
         0,
@@ -140,7 +153,8 @@
       audience.dataset.scene = scene;
       audience.dataset.messageSize = message.length > 120 ? 'long' : 'short';
       audience.setAttribute('aria-labelledby', 'pbMessage');
-      audience.innerHTML = `<section class="pb-stage">${scenery()}<div class="pb-copy"><p class="pb-eyebrow">A MOMENT TO RESET</p><h1 id="pbMessage"></h1><output data-pb-clock role="timer" aria-label="Presentation countdown" aria-live="off"></output><p data-pb-status role="status"></p></div><div class="pb-controls" role="group" aria-label="Presentation break controls"><button type="button" data-pb="pause" aria-label="Pause countdown" title="Pause countdown">Ⅱ</button><button type="button" data-pb="fullscreen" aria-label="Full screen" title="Full screen">⛶</button><button type="button" data-pb="end" aria-label="Back to presentation" title="Back to presentation">↩</button></div><p class="pb-notice" data-pb-notice role="status"></p></section>`;
+      audience.innerHTML = `<section class="pb-stage">${scenery()}<div class="pb-copy"><p class="pb-eyebrow">A MOMENT TO RESET</p><h1 id="pbMessage"></h1><output data-pb-clock role="timer" aria-label="Presentation countdown" aria-live="off"></output><p data-pb-status role="status"></p></div><div class="pb-controls" role="group" aria-label="Presentation break controls"><button type="button" data-pb="pause" aria-label="Pause countdown" title="Pause countdown">Ⅱ</button><button type="button" data-pb="fullscreen" aria-label="Full screen" title="Full screen">⛶</button>${remote && a.canRemoteBreak?.() ? '<button type="button" data-pb="phone" title="Phone controls">Phone controls</button>' : ''}<button type="button" data-pb="end" aria-label="Back to presentation" title="Back to presentation">↩</button></div><p class="pb-notice" data-pb-notice role="status"></p>
+        ${remote && a.canRemoteBreak?.() ? '<aside class="whx-break-pair" aria-label="Phone pairing"><p data-break-pair-status role="status"></p><div data-break-pair-content hidden><div data-break-pair-qr></div><label>Phone control link<input readonly></label><button type="button" data-pb="copy-phone">Copy link</button></div></aside>' : ''}</section>`;
       text(audience.querySelector('#pbMessage'), message);
       audience.addEventListener('cancel', event => {
         event.preventDefault();
@@ -257,6 +271,21 @@
       else if (action === 'cancel') {
         closeSettings();
         trigger?.focus();
+      } else if (action === 'phone') void remote?.pair(session, audience);
+      else if (action === 'copy-phone') {
+        const current = audience;
+        const input = current.querySelector('[data-break-pair-content] input');
+        input.select();
+        Promise.resolve()
+          .then(() => root.navigator.clipboard.writeText(input.value))
+          .then(
+            () => text(current.querySelector('[data-break-pair-status]'), 'Phone link copied.'),
+            () =>
+              text(
+                current.querySelector('[data-break-pair-status]'),
+                'Copy the selected phone link.'
+              )
+          );
       } else if (action === 'end') end();
       else if (action === 'fullscreen') void fullscreen();
       else if (action === 'pause' && session && !session.complete) {
@@ -274,6 +303,7 @@
       }
     });
     document.addEventListener('visibilitychange', sync);
+    root.addEventListener('hashchange', sync);
     document.addEventListener(
       'keydown',
       event => {

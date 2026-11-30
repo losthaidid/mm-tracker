@@ -122,5 +122,88 @@
     report.match = !report.extraColumns && !report.differentRows;
     return report;
   }
-  root.WorkHubValidatorCompareEngine = Object.freeze({ sheet, selected, cell, compare });
+  function possibleDuplicates(source, column) {
+    if (!Number.isInteger(column) || column < 0 || column >= source.headers.length)
+      throw Error('Choose a column to scan.');
+    const entries = new Map();
+    const normalize = value =>
+      value
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+    source.rows.forEach((row, index) => {
+      const value = text(row[column]);
+      const key = normalize(value);
+      if (!key) return;
+      const variants = entries.get(key) || new Map();
+      const rows = variants.get(value) || [];
+      rows.push(source.headerRow + index + 1);
+      variants.set(value, rows);
+      entries.set(key, variants);
+    });
+    const pairs = [];
+    const group = variants => [...variants].map(([value, rows]) => ({ value, rows }));
+    const cap = 400;
+    for (const [key, variants] of entries) {
+      if (variants.size > 1 || [...variants.values()].some(rows => rows.length > 1)) {
+        pairs.push({
+          id: JSON.stringify([key]),
+          reason:
+            variants.size > 1
+              ? 'Matches after ignoring case, spaces and punctuation'
+              : 'Exact repeated value',
+          groups: [group(variants)],
+        });
+        if (pairs.length > cap) return { pairs: pairs.slice(0, cap), limited: true, fuzzy: false };
+      }
+    }
+    const keys = [...entries.keys()].filter(key => /^\p{L}[\p{L}\p{M}\p{N}]{3,59}$/u.test(key));
+    // Index each one-letter deletion once. Equal signatures identify substitutions; exact
+    // neighbors identify insertions and deletions. Numeric-only IDs retain leading zeros.
+    if (keys.length > 8000) return { pairs, limited: false, fuzzy: false };
+    const actual = new Set(keys);
+    const signatures = new Map();
+    const seen = new Set();
+    function add(a, b) {
+      if (a === b) return;
+      const id = JSON.stringify([a, b].sort());
+      if (seen.has(id)) return;
+      seen.add(id);
+      pairs.push({
+        id,
+        reason: 'One-letter spelling difference',
+        groups: [group(entries.get(a)), group(entries.get(b))],
+      });
+    }
+    for (const key of keys) {
+      const chars = [...key];
+      for (let i = 0; i < chars.length; i++) {
+        const before = chars.slice(0, i).join('');
+        const after = chars.slice(i + 1).join('');
+        const deletion = before + after;
+        if (actual.has(deletion)) add(key, deletion);
+        const signature = i + ':' + deletion;
+        const matches = signatures.get(signature) || [];
+        for (const match of matches) {
+          add(key, match);
+          if (pairs.length > cap) break;
+        }
+        matches.push(key);
+        signatures.set(signature, matches);
+        if (i + 1 < chars.length) {
+          const swap = before + chars[i + 1] + chars[i] + chars.slice(i + 2).join('');
+          if (actual.has(swap)) add(key, swap);
+        }
+        if (pairs.length > cap) return { pairs: pairs.slice(0, cap), limited: true, fuzzy: true };
+      }
+    }
+    return { pairs, limited: false, fuzzy: true };
+  }
+  root.WorkHubValidatorCompareEngine = Object.freeze({
+    sheet,
+    selected,
+    cell,
+    compare,
+    possibleDuplicates,
+  });
 })(window);

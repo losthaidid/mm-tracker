@@ -863,3 +863,29 @@ test('video export survives closing the dialog and changing screens, with automa
   assert.equal(h.document.getElementById('processVideoJob'), null);
   assert.equal(downloads.length, 1);
 });
+
+test('Process Hub swimlanes group steps by owner and expose cross-role handoffs during playback', async t => {
+  const h = hub(t);
+  await h.click('keep');
+  h.change(d => {
+    const process = d.workhub.rehearsal.processes[0];
+    process.steps[0].owner = 'Requester';
+    process.steps[1].owner = 'Reviewer';
+    process.steps[0].next = process.steps[1].id;
+  });
+  const view = h.document.querySelector('.whx-lanes');
+  view.open = true;
+  const labels = [...view.querySelectorAll('h3')].map(heading => heading.textContent);
+  assert.ok(labels.includes('Requester'));
+  assert.ok(labels.includes('Reviewer'));
+  const start = view.querySelector('[data-current]');
+  assert.ok(start);
+  const handoff = start.querySelector('[data-rehearsal="lane-jump"]');
+  assert.match(handoff.textContent, /Reviewer/);
+  handoff.click();
+  await settle();
+  assert.equal(h.document.activeElement.dataset.whxLaneStep, handoff.dataset.id);
+  assert.equal(h.writes.length, 1);
+  h.ui.setMode('present', false);
+  assert.equal(h.document.querySelector('.whx-lanes'), null);
+});

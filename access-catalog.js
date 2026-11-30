@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const features = [
-    ['home', 'My day', 'Screens', '', ['workhub.myDay', 'workhub.widgets']],
+    ['home', 'My day', 'Screens', '', ['workhub.myDay', 'workhub.widgets', 'workhub.captureInbox']],
     ['tickets', 'Tickets', 'Screens', '', ['tickets', 'trackers', 'workhub.ticketClosures']],
     ['tasks', 'Tasks', 'Screens', '', ['tasks']],
     [
@@ -41,7 +41,13 @@
       'Knowledge',
       'Screens',
       '',
-      ['workhub.notes', 'workhub.knowledgeFolders', 'workhub.knowledgeChapters'],
+      [
+        'workhub.notes',
+        'workhub.knowledgeFolders',
+        'workhub.knowledgeChapters',
+        'workhub.reviewCards',
+        'workhub.passageComments',
+      ],
     ],
     ['notes', 'Notes', 'Screens', '', ['workhub.notebook']],
     ['processhub', 'Process Hub', 'Screens', '', ['workhub.processes', 'workhub.rehearsal']],
@@ -178,6 +184,7 @@
     const recordCollection =
       path === 'workhub.sapTables.records' ||
       path === 'workhub.validator.profiles' ||
+      ['workhub.captureInbox', 'workhub.reviewCards', 'workhub.passageComments'].includes(path) ||
       (path === 'workhub.knowledgeFolders' && profile && can(profile, 'knowledge', 'create')) ||
       path.startsWith('workhub.mmConfiguration.');
     return value === undefined && recordCollection ? [] : value;

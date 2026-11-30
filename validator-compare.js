@@ -31,6 +31,99 @@
         : `<pre class="vfc-value">${esc(text)}</pre>`;
   function install(a) {
     const readers = new Map();
+    const duplicateDecisions = new WeakMap();
+    let duplicateDialog;
+    function closeDuplicates() {
+      duplicateDialog?.close();
+      duplicateDialog?.remove();
+      duplicateDialog = null;
+    }
+    function openDuplicates(side) {
+      ensure();
+      const data = files[side]?.data;
+      if (!data) throw Error('Upload a worksheet first.');
+      const panel = root.document.createElement('dialog');
+      duplicateDialog = panel;
+      panel.className = 'whx-dialog';
+      panel.setAttribute('aria-labelledby', 'whx-duplicate-title');
+      panel.innerHTML = `<header><h2 id="whx-duplicate-title">Possible duplicates</h2><button type="button" data-duplicate-close>Close</button></header><section>
+        <p class="hub-sensitive">${esc(files[side].name)} · ${esc(data.sheet)}</p>
+        <form class="whx-duplicate-form"><label>Column<select name="column">${data.headers
+          .map((_, i) => '<option value="' + i + '">' + esc(columnLabel(data, i)) + '</option>')
+          .join('')}</select></label>
+          <button class="primary" type="submit">Scan column</button></form><div data-duplicate-results aria-live="polite"></div></section>`;
+      panel.addEventListener('cancel', e => {
+        e.preventDefault();
+        closeDuplicates();
+      });
+      panel.querySelector('[data-duplicate-close]').addEventListener('click', closeDuplicates);
+      panel.querySelector('form').addEventListener('submit', event => {
+        event.preventDefault();
+        const results = panel.querySelector('[data-duplicate-results]');
+        try {
+          ensure();
+          if (files[side].data !== data) throw Error('The worksheet changed. Reopen this scan.');
+          const column = Number(event.target.elements.column.value);
+          const report = C.possibleDuplicates(data, column);
+          let decisions = duplicateDecisions.get(data);
+          if (!decisions) duplicateDecisions.set(data, (decisions = new Map()));
+          results.innerHTML =
+            '<p>' +
+            report.pairs.length +
+            (report.limited ? '+' : '') +
+            ' matches to review. Your worksheet stays unchanged.</p>' +
+            (!report.fuzzy
+              ? '<p>Showing repeats and normalized matches. The one-letter check supports up to 8,000 distinct names.</p>'
+              : '') +
+            report.pairs
+              .map((pair, i) => {
+                const key = JSON.stringify([column, pair.id]);
+                return (
+                  '<article class="whx-item"><strong>' +
+                  esc(pair.reason) +
+                  '</strong>' +
+                  pair.groups
+                    .flat()
+                    .slice(0, 15)
+                    .map(
+                      row =>
+                        '<p class="hub-sensitive">' +
+                        esc(row.value) +
+                        ' <small>· Rows ' +
+                        row.rows.slice(0, 12).join(', ') +
+                        (row.rows.length > 12 ? ' and ' + (row.rows.length - 12) + ' more' : '') +
+                        '</small></p>'
+                    )
+                    .join('') +
+                  '<label>Decision<select data-duplicate="' +
+                  i +
+                  '"><option value="">Review needed</option>' +
+                  ['Confirmed duplicate', 'Keep separate']
+                    .map(
+                      v =>
+                        '<option' +
+                        (decisions.get(key) === v ? ' selected' : '') +
+                        '>' +
+                        v +
+                        '</option>'
+                    )
+                    .join('') +
+                  '</select></label></article>'
+                );
+              })
+              .join('');
+          results.onchange = e => {
+            if (e.target.dataset.duplicate === undefined) return;
+            const pair = report.pairs[Number(e.target.dataset.duplicate)];
+            if (pair) decisions.set(JSON.stringify([column, pair.id]), e.target.value);
+          };
+        } catch (error) {
+          results.textContent = error.message;
+        }
+      });
+      root.document.body.append(panel);
+      panel.showModal();
+    }
     function abortReads(side) {
       for (const [key, controller] of readers) {
         if (side && key !== side) continue;
@@ -75,6 +168,7 @@
     function sync() {
       const next = a.owner?.() || '';
       if (next !== owner || !a.ready()) {
+        closeDuplicates();
         abortReads();
         epoch++;
         queueEpoch++;
@@ -719,6 +813,7 @@
         <div class="val-panel-title"><div><span class="val-eyebrow">UPLOAD ${side}</span><h3>Template ${side}</h3></div><span class="vfc-file-letter" aria-hidden="true">${side}</span></div>
         <label class="val-label">${file.name ? 'Replace' : 'Choose'} Template ${side}<input id="vfcFile${side}" type="file" accept=".xls,.xlsx,.csv,.tsv" data-vfc-file="${side}"${disabled}></label>
         ${file.name ? `<p class="vfc-file-name"><strong>${esc(file.name)}</strong>${file.reading ? '<small>Reading file…</small>' : data ? `<small>${data.rows.length.toLocaleString()} data rows · ${count} columns</small>` : ''}</p>` : '<p class="val-help">Excel (.xls or .xlsx), CSV or TSV · up to 50 MB</p>'}
+        ${data && can('run') ? button('duplicates', 'Scan possible duplicates', `data-side="${side}"${disabled}`) : ''}
         ${file.book ? `<div class="val-fields vfc-sheet-options"><label class="val-label">Worksheet<select name="vfcSheet${side}" data-vfc-setting="sheetIndex" data-side="${side}"${disabled}>${file.book.sheets.map((sheet, i) => `<option value="${i}"${i === file.sheetIndex ? ' selected' : ''}>${esc(sheet.name)}</option>`).join('')}</select></label><label class="val-label">Header row<input name="vfcHeader${side}" type="number" min="1" max="${file.book.sheets[file.sheetIndex]?.rows.length || 1}" value="${esc(file.headerRow)}" data-vfc-setting="headerRow" data-side="${side}"${disabled}></label></div>` : ''}
         ${
           data
@@ -1063,6 +1158,7 @@
         root.document.getElementById('vfcQueue' + el.dataset.side)?.click();
         return;
       }
+      if (action === 'duplicates') return openDuplicates(el.dataset.side);
       if (action === 'run') return run();
       if (action === 'export') return exportReport();
       if (action === 'clear') {

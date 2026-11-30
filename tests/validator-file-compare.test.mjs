@@ -256,3 +256,29 @@ test('worksheet/header changes read real headers, reset exclusions and require a
   x.change('[name="vfcHeaderA"]','1'); assert.equal(x.d.getElementById('vfcReport'),null);
   assert.equal(x.d.querySelector('[data-vfc-skip="0"][data-side="A"]').checked,false);
 });
+
+test('possible duplicates can review a single workbook and keep numeric identifiers intact', async t => {
+  const { d, w, upload, open, account } = fixture(t);
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  await open();
+  await upload('A', [
+    ['Name'], ['ABC Trading'], ['A.B.C. Trading'], ['ABC Tradnig'], ['0007'], ['7'], [''],
+  ]);
+  d.querySelector('[data-vfc="duplicates"]').click();
+  const dialog = d.querySelector('.whx-dialog');
+  assert.ok(dialog?.open);
+  dialog.querySelector('form').requestSubmit();
+  const results = dialog.querySelector('[data-duplicate-results]');
+  assert.match(results.textContent, /2 matches to review/);
+  assert.match(results.textContent, /Rows 2.*Rows 3/s);
+  assert.match(results.textContent, /Rows 4/);
+  assert.doesNotMatch(results.textContent, /0007/);
+  const select = results.querySelector('[data-duplicate]');
+  select.value = 'Keep separate';
+  select.dispatchEvent(new w.Event('change', { bubbles: true }));
+  dialog.querySelector('form').requestSubmit();
+  assert.equal(results.querySelector('[data-duplicate]').value, 'Keep separate');
+  account('other');
+  assert.equal(d.querySelector('.whx-dialog'), null);
+});

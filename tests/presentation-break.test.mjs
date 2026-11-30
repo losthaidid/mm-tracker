@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-function setup(t) {
+function setup(t, remoteClient) {
   const dom = new JSDOM('<button data-pb="open">Presentation break</button><main id="view"><input value="Private task"></main>', {runScripts:'outside-only',url:'https://losthaidid.github.io/mm-tracker/'});
   t.after(()=>dom.window.close());
   const {window}=dom,{document}=window;let now=100000,owner='one',ready=true;const fullscreen=[];
@@ -14,7 +14,10 @@ function setup(t) {
   document.exitFullscreen=async()=>{nativeFullscreen=null;};
   window.HTMLElement.prototype.requestFullscreen=function(options){fullscreen.push({element:this,options});nativeFullscreen=this;return Promise.resolve();};
   window.eval(readFileSync(new URL('../presentation-break.js',import.meta.url),'utf8'));
-  const ui=window.WorkHubPresentationBreak.install({ready:()=>ready,owner:()=>owner});
+  if (remoteClient) window.eval(readFileSync(new URL('../break-remote.js',import.meta.url),'utf8'));
+  const ui=window.WorkHubPresentationBreak.install({
+    ready:()=>ready,owner:()=>owner,breakClient:()=>remoteClient,canRemoteBreak:()=>Boolean(remoteClient)
+  });
   const open=()=>{document.querySelector('[data-pb="open"]').focus();document.querySelector('[data-pb="open"]').click();return document.querySelector('.pb-settings form');};
   const start=(values={})=>{const f=open();for(const[k,v]of Object.entries({message:'Please discuss the next step\nI will be back shortly.',minutes:'2',scene:'coast',complete:'We can continue',...values}))f.elements.namedItem(k).value=v;f.dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));};
   return {window,document,ui,fullscreen,open,start,advance:n=>{now+=n;ui.sync();},account:(value,active=true)=>{owner=value;ready=active;ui.sync();}};
@@ -46,4 +49,48 @@ test('presentation break verifies native fullscreen and releases a late request 
  c.window.HTMLElement.prototype.requestFullscreen=function(){const target=this;return new Promise(resolve=>finish=()=>{active=target;resolve();});};
  c.start();c.account('other');finish();for(let i=0;i<12;i++)await Promise.resolve();
  assert.equal(active,null);assert.equal(exits,1);assert.equal(c.document.querySelector('.pb-audience'),null);
+});
+
+test('phone actions extend once and end a break while the audience stays fullscreen', async t => {
+  let id, row;
+  const client = { async rpc(name, args) {
+    assert.equal(name, 'workhub_break_remote');
+    const { p_action: action, p_session: session, p_ends_at: end, p_paused_at: paused } = args;
+    if (action === 'start') {
+      id = session;
+      row = { end, paused, extensions: 0, endRequested: false };
+    }
+    if (id !== session || !row) return { data: null };
+    if (action === 'publish') Object.assign(row, { end, paused });
+    if (action === 'extend') row.extensions++;
+    if (action === 'end') row.endRequested = true;
+    if (action === 'close') row = null;
+    return { data: row && structuredClone(row) };
+  } };
+  const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  const host = setup(t, client);
+  const phone = setup(t, client);
+  host.start();
+  host.document.querySelector('[data-pb="phone"]').click();
+  await settle();
+  const link = host.document.querySelector('[data-break-pair-content] input').value;
+  phone.window.location.hash = new URL(link).hash;
+  phone.ui.sync();
+  await settle();
+  assert.match(phone.document.querySelector('[data-break-phone-status]').textContent, /Connected/);
+  phone.document.querySelector('[data-break-command="extend"]').click();
+  await settle();
+  host.advance(2000);
+  await settle();
+  assert.equal(host.document.querySelector('[data-pb-clock]').textContent, '02:58');
+  host.advance(2000);
+  await settle();
+  assert.equal(host.document.querySelector('[data-pb-clock]').textContent, '02:56');
+  assert.equal(host.document.fullscreenElement, host.document.querySelector('.pb-stage'));
+  phone.document.querySelector('[data-break-command="end"]').click();
+  await settle();
+  host.advance(2000);
+  await settle();
+  assert.equal(host.document.querySelector('.pb-audience'), null);
+  assert.equal(host.document.fullscreenElement, null);
 });

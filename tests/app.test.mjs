@@ -7390,3 +7390,77 @@ test('Account bookmarks migrate from browser storage and merge distinct edits an
   assert.deepEqual(copy(merged.data.preferences.readingBookmarks.map(row => [row.articleId, row.position === null])),
     [['a', true], ['b', false], ['c', false]]);
 });
+
+test('WorkHub enhancements: capture, bulk tasks, comments, reviews, folder quiz and printable study pack', async t => {
+  const { api, document, window } = await app(t);
+  const click = selector => {
+    const button = document.querySelector(selector);
+    assert.ok(button, selector);
+    button.click();
+  };
+  function submit(values = {}) {
+    const form = document.querySelector('[data-whx-form]');
+    assert.ok(form, document.querySelector(".whx-dialog")?.textContent || document.body.querySelector("#toast")?.textContent);
+    for (const [key, value] of Object.entries(values)) form.elements.namedItem(key).value = value;
+    form.requestSubmit();
+    assert.equal(document.querySelector('[data-whx-error]')?.textContent || '', '');
+  }
+  click('#whx-capture');
+  submit({ text: 'Prepare the walkthrough' });
+  assert.equal(api.state().workhub.captureInbox.length, 1);
+  click('[data-whx="convert"]');
+  submit();
+  assert.equal(api.state().workhub.captureInbox.length, 0);
+  click('[data-whx="close"]');
+  api.showTab('home');
+  click('[data-whx="paste"]');
+  submit({ list: '1. Send the agenda\n- [x] Collect files' });
+  submit();
+  assert.deepEqual(copy(api.state().tasks.map(row => row.task)), [
+    'Prepare the walkthrough', 'Send the agenda', 'Collect files',
+  ]);
+  api.mutate(d => {
+    d.workhub.knowledgeFolders = [{ id: 'study', name: 'Cert prep', parentId: '' }];
+    d.workhub.notes.push({ id: 'study-note', folderId: 'study', title: 'Source determination',
+      body: 'Use the correct source.', configuration: '', errors: '', testing: '', tags: '', tcodes: '',
+      projectId: '', ticketId: '', itemId: '' });
+  });
+  api.showTab('knowledge');
+  click('[data-kg="folder"][data-id="study"]');
+  click('[data-hub="note-view"][data-id="study-note"]');
+  const passage = document.querySelector('[data-whx-passage="body"]');
+  const range = document.createRange();
+  range.setStart(passage.firstChild, 8);
+  range.setEnd(passage.firstChild, 22);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+  assert.equal(window.getSelection().toString(), "correct source");
+  click('[data-whx="comment"]');
+  submit({ text: 'Confirm this in the workshop' });
+  assert.match(document.querySelector('[data-whx-passage="body"] mark').textContent, /correct source/);
+  click('[data-whx="card"]');
+  submit({ question: 'Which source should I use?', answer: 'The correct source.' });
+  click('[data-whx="study"]');
+  click('[data-whx="review"]');
+  click('[data-whx="rate-good"]');
+  assert.ok(api.state().workhub.reviewCards[0].due > Date.now());
+  click('[data-whx="quiz-setup"]');
+  document.querySelector('[name="folder"][value="study"]').checked = true;
+  submit({ count: '1' });
+  submit({ q0: 'THE CORRECT SOURCE.' });
+  assert.match(document.querySelector('.whx-dialog').textContent, /1 \/ 1/);
+  click('[data-whx="close"]');
+  click('[data-whx="study"]');
+  click('[data-whx="pack"]');
+  document.querySelector('[name="note"][value="study-note"]').checked = true;
+  document.querySelector('[name="card"]').checked = true;
+  const print = new JSDOM('');
+  t.after(() => print.window.close());
+  print.window.focus = () => {};
+  window.open = () => print.window;
+  submit({ title: 'My Study Pack' });
+  const headings = [...print.window.document.querySelectorAll('h2')].map(h => h.textContent);
+  assert.deepEqual(headings, ['Source determination', 'Questions', 'Answer key']);
+  assert.match(print.window.document.querySelector('.key').textContent, /The correct source/);
+  api.validate(api.state());
+});

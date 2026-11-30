@@ -239,7 +239,7 @@ test('Access database: Knowledge folders and chapter changes persist, respect hi
   await db.exec(migration);
   await db.exec(migration);
   const paths = (await db.query("select paths from public.workhub_feature_catalog where id='knowledge'")).rows[0].paths;
-  assert.deepEqual(paths, C.byId.get('knowledge').paths);
+  assert.deepEqual(paths, C.byId.get('knowledge').paths.filter(path => !['workhub.reviewCards', 'workhub.passageComments'].includes(path)));
   await add();
   const full = doc({workhub:{notes:[],knowledgeFolders:[{id:'a',parentId:'',name:'Private reading'}],knowledgeChapters:{chapter:{folderId:'a',body:'Private case study'}}}});
   await save(db,full,0);
@@ -262,4 +262,35 @@ test('Access database: Knowledge folders and chapter changes persist, respect hi
   assert.equal(restored.data.workhub.knowledgeChapters.chapter.body,'Private case study');
   restored.data.workhub.knowledgeFolders[0].name = 'Another name';
   await assert.rejects(save(db,restored,2),e=>e.code==='42501');
+});
+
+test('Access database: break remotes only accept commands from the signed-in owner of the live break', async t => {
+  const { db, sign, add } = await setup(t);
+  const migration = read('supabase/migrations/20261130153500_study_capture_and_break_remote.sql');
+  await db.exec(migration);
+  await db.exec(migration);
+  const paths = (await db.query("select paths from public.workhub_feature_catalog where id='knowledge'")).rows[0].paths;
+  assert.deepEqual(paths, C.byId.get('knowledge').paths);
+  const permissions = C.preset();
+  permissions['presentation-break'] = { mode: 'use', run: true };
+  await add(permissions);
+  const id = randomUUID();
+  const invoke = async (action, end = null, paused = null) => (await db.query(
+    'select public.workhub_break_remote($1,$2,$3,$4) value', [action, id, end, paused])).rows[0].value;
+  const end = new Date(Date.now() + 60000).toISOString();
+  await sign();
+  assert.equal((await invoke('start', end)).extensions, 0);
+  await sign(member);
+  assert.equal(await invoke('read'), null);
+  assert.equal(await invoke('end'), null);
+  await assert.rejects(db.query('select * from workhub_private.break_remotes'), error => error.code === '42501');
+  await sign('', 'anon');
+  await assert.rejects(invoke('extend'), error => error.code === '42501');
+  await sign();
+  assert.equal((await invoke('extend')).extensions, 1);
+  assert.equal((await invoke('start', end)).extensions, 1);
+  assert.equal((await invoke('end')).endRequested, true);
+  await invoke('close');
+  assert.equal(await invoke('read'), null);
+  assert.equal(await invoke('start', end), null);
 });

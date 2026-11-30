@@ -1,11 +1,11 @@
 -- Generated from access-catalog.js; keep the registry and server paths in sync.
 insert into public.workhub_feature_catalog(id,name,parent,paths) values
-('home','My day','',array['workhub.myDay','workhub.widgets']::text[]),
+('home','My day','',array['workhub.myDay','workhub.widgets','workhub.captureInbox']::text[]),
 ('tickets','Tickets','',array['tickets','trackers','workhub.ticketClosures']::text[]),
 ('tasks','Tasks','',array['tasks']::text[]),
 ('schedule','Schedule','',array['schedule','projectPlans','workhub.daySchedule','workhub.publicHolidays','workhub.leaveBalances','workhub.leaveTypes','workhub.claims']::text[]),
 ('specs','Projects','',array['projects','activeProjectId','specs','projectCompanies','projectDecisions','projectProcessMappings','phaseGates','projectFeedback']::text[]),
-('knowledge','Knowledge','',array['workhub.notes','workhub.knowledgeFolders','workhub.knowledgeChapters']::text[]),
+('knowledge','Knowledge','',array['workhub.notes','workhub.knowledgeFolders','workhub.knowledgeChapters','workhub.reviewCards','workhub.passageComments']::text[]),
 ('notes','Notes','',array['workhub.notebook']::text[]),
 ('processhub','Process Hub','',array['workhub.processes','workhub.rehearsal']::text[]),
 ('processhub.configuration','MM Configuration','processhub',array['workhub.mmConfiguration.materials','workhub.mmConfiguration.movements','workhub.mmConfiguration.plants','workhub.mmConfiguration.accounts']::text[]),
