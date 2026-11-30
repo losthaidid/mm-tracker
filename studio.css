@@ -3929,7 +3929,7 @@ body:not([data-motion='off']) #hubPet[data-pose='stretch'] .pet-body {
 }
 #hubMomoMenu {
   position: fixed;
-  z-index: 105;
+  z-index: 210;
   display: flex;
   flex-direction: column;
   max-height: calc(100dvh - 24px);
