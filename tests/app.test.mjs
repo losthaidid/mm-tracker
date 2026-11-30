@@ -3997,6 +3997,42 @@ test('Schedule copy day: a multi-day project becomes a separate one-day plan at 
   assert.equal(api.state().projectPlans.find(p => p.id === originalPlan.id).title, 'Design & review');
 });
 
+test('Schedule copy day: backdated bookings save with stale Go-Live sub-item status metadata', async t => {
+  const ctx = await app(t);
+  const { api, document, db } = ctx;
+  const issueId = await addGoLiveForLinkedWork(ctx, 'Legacy Go-Live issue', 'Confirm the label');
+  const linked = await linkGoLiveItem(ctx, issueId);
+  addBooking(api, document, '09:00', '10:00', {date:'2026-11-25', text:'Earlier booking'});
+  await settle();
+
+  const persisted = copy(db.row);
+  const item = persisted.document.data.specs.find(row => row.id === linked.projectItemId);
+  const issue = persisted.document.data.projects.find(p => p.id === item.projectId)
+    .goLiveIssues.find(row => row.id === issueId);
+  Object.assign(issue.subItems[0], {statusDate:'', statusHistory:[]});
+  const reloaded = await app(t, {remote:persisted,login:false});
+  await reloaded.api.loadCloud(sessionUser);
+  await settle();
+
+  executionClock(reloaded.window, '2026-11-30T12:00:00+08:00');
+  const form = await openCopyDay(reloaded, '2026-11-25');
+  assert.equal(form.elements.targetDate.value, '2026-11-26');
+  submitLocal(reloaded.window, form);
+  await settle();
+  assert.equal(reloaded.document.getElementById('modal').open, false,
+    reloaded.document.getElementById('toast').textContent);
+  assert.ok(reloaded.api.state().schedule.some(slot =>
+    slot.date === '2026-11-26' && slot.text === 'Earlier booking'));
+  assert.deepEqual(copy(reloaded.api.state().specs.find(row => row.id === item.id).subItems[0].statusHistory),
+    item.subItems[0].statusHistory);
+  assert.equal(reloaded.api.state().specs.find(row => row.id === item.id).subItems[0].statusDate,
+    item.subItems[0].statusDate);
+  addBooking(reloaded.api, reloaded.document, '10:00', '11:00', {date:'2026-11-26', text:'Backdated addition'});
+  await settle();
+  assert.ok(reloaded.api.state().schedule.some(slot =>
+    slot.date === '2026-11-26' && slot.text === 'Backdated addition'));
+});
+
 test('Schedule copy day: selection, adjacent times, empty dates and late conflicts are handled before writing', async t => {
   const ctx = await app(t);
   const { api, document, window, db } = ctx;

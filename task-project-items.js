@@ -105,7 +105,9 @@
 
   function projectSubItems(subTasks, existing = []) {
     const byId = new Map(existing.map(sub => [sub.id, sub]));
-    return (subTasks || []).map(sub => ({
+    // Project Item status dates and history belong to the destination item.
+    // A shared Task or Go-Live issue can carry an older copy of that metadata.
+    return (subTasks || []).map(({ statusDate, statusHistory, _statusDateExplicit, ...sub }) => ({
       owner: '',
       dueDate: '',
       remarks: '',

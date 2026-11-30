@@ -132,8 +132,7 @@ let state = upgradeFeatures(upgradeLegacy(clone(seed))),
   tasksQuery = '',
   specQuery = '',
   specFilter = '',
-  month = seed.calendarMonth,
-  toastTimer;
+  month = seed.calendarMonth;
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -286,11 +285,7 @@ function parseBackup(raw) {
   );
 }
 function tell(text, error = false) {
-  $('toast').textContent = text;
-  $('toast').classList.toggle('error', error);
-  $('toast').hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($('toast').hidden = true), error ? 9000 : 4000);
+  window.WorkHubNotifications.show(text, error);
 }
 
 /** Prepare derived context/history first, then save through the selected storage mode. */

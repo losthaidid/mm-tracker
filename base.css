@@ -4141,3 +4141,25 @@ button.phase-summary-card.active {
     width: auto;
   }
 }
+
+/* The native top layer keeps notices above the current dialog and its backdrop. */
+#toast {
+  inset: auto auto max(99px, calc(env(safe-area-inset-bottom) + 12px)) 50%;
+  width: max-content;
+  max-width: min(90vw, 650px);
+  margin: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+#toast.toast-in-dialog {
+  position: sticky;
+  inset: 0 auto auto;
+  width: auto;
+  max-width: none;
+  margin: 8px;
+  transform: none;
+}
+body #toast.toast-in-dialog:not([hidden]) {
+  animation: none;
+}
