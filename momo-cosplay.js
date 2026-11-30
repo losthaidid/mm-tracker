@@ -59,7 +59,7 @@
     [...series.keys()].map(id => [id, looks.filter(row => row.series.id === id)])
   );
   const STORE = 'mm-tracker.momo-cosplay.v1:';
-  const runtime = { owner: null, seriesId: '', current: null, recent: [], nextRotation: 0 };
+  const runtime = { owner: null, key: '', pool: [], current: null, recent: [], nextRotation: 0 };
   const esc = value =>
     String(value ?? '').replace(
       /[&<>"']/g,
@@ -67,13 +67,26 @@
     );
   const enabled = p => p.cosplayEnabled !== false;
   const selectedSeries = p => series.get(BACKGROUND_SERIES[p.patternSet]) || null;
-  const activeFor = p => enabled(p) && !!selectedSeries(p);
+  function collectionFor(p) {
+    if (!enabled(p)) return null;
+    const matched = selectedSeries(p);
+    const ids =
+      p.cosplaySource === 'collections'
+        ? [...new Set(p.cosplaySeries || [])].filter(id => series.has(id)).sort()
+        : matched
+          ? [matched.id]
+          : [];
+    if (!ids.length) return null;
+    // Matching one series and choosing it independently share the same outfit history.
+    return { key: ids.join(','), ids };
+  }
+  const activeFor = p => !!collectionFor(p);
   const delayRotation = () => Date.now() + 480000 + Math.random() * 240000;
   function save() {
     if (!runtime.owner || !runtime.current) return;
     try {
       root.localStorage.setItem(
-        STORE + runtime.owner + ':' + runtime.seriesId,
+        STORE + runtime.owner + ':' + runtime.key,
         JSON.stringify({ key: runtime.current.key, recent: runtime.recent.slice(-8) })
       );
     } catch (_) {
@@ -81,7 +94,7 @@
     }
   }
   function choose() {
-    const candidates = (pools.get(runtime.seriesId) || []).filter(
+    const candidates = runtime.pool.filter(
       row => row.character.id !== runtime.current?.character.id && !runtime.recent.includes(row.key)
     );
     if (!candidates.length) return null;
@@ -91,24 +104,27 @@
     save();
     return runtime.current;
   }
-  function ensure(owner, seriesId) {
-    if (runtime.owner === owner && runtime.seriesId === seriesId) return runtime.current;
+  function ensure(owner, collection) {
+    const key = collection?.key || '';
+    if (runtime.owner === owner && runtime.key === key) return runtime.current;
     runtime.owner = owner || '';
-    runtime.seriesId = seriesId || '';
+    runtime.key = key;
     runtime.current = null;
     runtime.recent = [];
-    if (!owner || !seriesId) return null;
+    runtime.pool = owner && collection ? collection.ids.flatMap(id => pools.get(id)) : [];
+    if (!runtime.pool.length) return null;
+    const included = look => look && collection.ids.includes(look.series.id);
     try {
       // Adopt an earlier unrestricted look only if it belongs to this collection.
       const stored = JSON.parse(
-        root.localStorage.getItem(STORE + owner + ':' + seriesId) ||
+        root.localStorage.getItem(STORE + owner + ':' + key) ||
           root.localStorage.getItem(STORE + owner) ||
           'null'
       );
       const restored = byKey.get(stored?.key);
-      runtime.current = restored?.series.id === seriesId ? restored : null;
+      runtime.current = included(restored) ? restored : null;
       runtime.recent = Array.isArray(stored?.recent)
-        ? stored.recent.filter(key => byKey.get(key)?.series.id === seriesId).slice(-8)
+        ? stored.recent.filter(key => included(byKey.get(key))).slice(-8)
         : [];
     } catch (_) {
       /* Ignore stale local data. */
@@ -121,10 +137,10 @@
   function apply(p, owner) {
     const pet = document.getElementById('hubPet');
     const currentOwner = owner || '',
-      seriesId = owner && activeFor(p) ? selectedSeries(p).id : '';
-    if (runtime.owner !== currentOwner || runtime.seriesId !== seriesId)
+      collection = owner ? collectionFor(p) : null;
+    if (runtime.owner !== currentOwner || runtime.key !== (collection?.key || ''))
       root.dispatchEvent(new root.Event('workhub:momo-cosplay-context'));
-    const current = ensure(currentOwner, seriesId);
+    const current = ensure(currentOwner, collection);
     if (!current) {
       root.WorkHubMomoCosplayArt.clear(pet);
       return false;
@@ -134,10 +150,86 @@
   function validate(p) {
     for (const key of ['cosplayEnabled', 'cosplayMoves'])
       if (p[key] !== undefined && typeof p[key] !== 'boolean')
-        throw Error('Check automatic cosplay and character moves.');
+        throw Error('Check the character outfit and behaviour settings.');
+    if (p.cosplaySource !== undefined && !['background', 'collections'].includes(p.cosplaySource))
+      throw Error('Choose a valid source for character outfits.');
+    if (
+      p.cosplaySeries !== undefined &&
+      (!Array.isArray(p.cosplaySeries) ||
+        p.cosplaySeries.length > series.size ||
+        new Set(p.cosplaySeries).size !== p.cosplaySeries.length ||
+        p.cosplaySeries.some(id => !series.has(id)))
+    )
+      throw Error('Choose valid anime or cartoon collections.');
+  }
+  function values(form, p) {
+    const control = form.querySelector('[data-momo-cosplay-controls]');
+    if (!control) return {};
+    return {
+      cosplayEnabled: form.elements.namedItem('cosplayEnabled')?.checked ?? enabled(p),
+      cosplayMoves: form.elements.namedItem('cosplayMoves')?.checked ?? p.cosplayMoves !== false,
+      cosplaySource: form.elements.namedItem('cosplaySource')?.value || 'background',
+      cosplaySeries: Array.from(
+        control.querySelectorAll('[name="cosplaySeries"]:checked'),
+        box => box.value
+      ),
+    };
+  }
+  function syncFields(form) {
+    const controls = form?.querySelector('[data-momo-cosplay-controls]');
+    if (!controls) return;
+    const p = values(form, {}),
+      query = controls.querySelector('[data-momo-cosplay-search]').value.trim().toLowerCase();
+    controls.querySelector('[data-momo-cosplay-library]').hidden =
+      p.cosplaySource !== 'collections';
+    let visible = 0;
+    for (const group of controls.querySelectorAll('[data-momo-cosplay-group]')) {
+      let matches = 0;
+      for (const row of group.querySelectorAll('label')) {
+        row.hidden = !row.textContent.toLowerCase().includes(query);
+        if (!row.hidden) matches++;
+      }
+      group.hidden = matches === 0;
+      visible += matches;
+    }
+    controls.querySelector('[data-momo-cosplay-empty]').hidden = !!visible;
+    controls.querySelector('[data-momo-cosplay-count]').textContent =
+      p.cosplaySeries.length +
+      (p.cosplaySeries.length === 1 ? ' collection selected' : ' collections selected');
   }
   function fields(p) {
-    return `<label class="hub-check"><input type="checkbox" name="cosplayEnabled"${enabled(p) ? ' checked' : ''}> Match companion to anime & cartoon backgrounds</label><label class="hub-check"><input type="checkbox" name="cosplayMoves"${p.cosplayMoves !== false ? ' checked' : ''}> Character moves & temporary transformations</label><p class="hub-meta">Choose an anime or cartoon background above. Your companion randomly wears matching clothes and accessories and imitates only that collection's characters. Outfits change at quiet moments every 8–12 minutes. Ordinary backgrounds use his regular wardrobe and hobbies.</p>`;
+    const independent = p.cosplaySource === 'collections';
+    const picked = new Set(p.cosplaySeries || []);
+    return `<div class="wide momo-cosplay-controls" data-momo-cosplay-controls>
+      <label class="hub-check"><input type="checkbox" name="cosplayEnabled"${enabled(p) ? ' checked' : ''}> Use character outfits</label>
+      <label>Outfit and behaviour source<select name="cosplaySource">
+        <option value="background"${independent ? '' : ' selected'}>Match the website background</option>
+        <option value="collections"${independent ? ' selected' : ''}>Choose my own collections</option>
+      </select></label>
+      <div class="momo-cosplay-library" data-momo-cosplay-library${independent ? '' : ' hidden'}>
+        <p>Pick one or more shows. Your companion rotates through their outfits and character moves on any website theme.</p>
+        <label>Find a show<input type="search" data-momo-cosplay-search maxlength="80" placeholder="Search anime or cartoons" autocomplete="off"></label>
+        <p class="hub-meta" data-momo-cosplay-count role="status">${picked.size} ${picked.size === 1 ? 'collection selected' : 'collections selected'}</p>
+        <div class="momo-cosplay-list">${[
+          ['anime', 'Anime'],
+          ['cartoon', 'Cartoons'],
+        ]
+          .map(
+            ([group, label]) =>
+              `<fieldset data-momo-cosplay-group><legend>${label}</legend>${[...series.values()]
+                .filter(row => row.group === group)
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map(
+                  row =>
+                    `<label class="hub-check"><input type="checkbox" name="cosplaySeries" value="${row.id}"${picked.has(row.id) ? ' checked' : ''}> ${esc(row.name)}</label>`
+                )
+                .join('')}</fieldset>`
+          )
+          .join('')}<p data-momo-cosplay-empty hidden>No matching shows.</p></div>
+      </div>
+      <label class="hub-check"><input type="checkbox" name="cosplayMoves"${p.cosplayMoves !== false ? ' checked' : ''}> Play character moves and transformations</label>
+      <p class="hub-meta">Outfits change at quiet moments. Turning off character outfits restores the regular wardrobe.</p>
+    </div>`;
   }
   const PROFILES = {
     stretch: ['Rubber-arm stretch', 'stretch', 6400],
@@ -174,7 +266,7 @@
   };
   function install(a) {
     let owner = '',
-      background = '',
+      collection = null,
       active = null,
       lastInteraction = Date.now() - 20000;
     let nextMove = Date.now() + 60000,
@@ -233,7 +325,7 @@
     function play(auto = false) {
       mount();
       if (!motion() || !available() || (auto && Date.now() - lastInteraction < 12000)) return false;
-      const current = ensure(owner, background);
+      const current = ensure(owner, collection);
       if (!current) return false;
       const choices = current.character.moves.filter(id => id !== lastMove);
       const moves = choices.length ? choices : current.character.moves;
@@ -265,21 +357,20 @@
     }
     function mount() {
       const currentOwner = a.ready() ? a.owner() : '';
-      const currentBackground =
-        currentOwner && activeFor(a.prefs()) ? selectedSeries(a.prefs()).id : '';
-      if (owner !== currentOwner || background !== currentBackground) {
+      const selected = currentOwner ? collectionFor(a.prefs()) : null;
+      if (owner !== currentOwner || collection?.key !== selected?.key) {
         finish();
         owner = currentOwner;
-        background = currentBackground;
+        collection = selected;
         pendingRotation = false;
         lastMove = '';
         nextMove = Date.now() + 60000;
         root.WorkHubMomoCosplayArt.clear(pet());
       }
-      if (!activeFor(a.prefs())) {
+      if (!collection) {
         finish();
         pendingRotation = false;
-      }
+      } else if (!motion()) finish();
       apply(a.prefs(), owner);
     }
     function tick() {
@@ -335,8 +426,13 @@
       }),
       gallery: () => {
         mount();
-        const current = ensure(owner, background);
-        return `<span class="hub-kicker">MATCHING YOUR BACKGROUND</span><h3>${current ? esc(current.character.name) + ' · ' + esc(current.outfit.label) : 'Anime & cartoon wardrobe'}</h3><p>${current ? esc(current.series.name) + ' background · 5 characters · 15 coordinated looks. ' : ''}Your companion randomly picks characters, clothes, accessories and moves from this collection. Choose another background in Theme Studio to change the cast.</p><p>Character moves are brief and stay in his corner. They pause for your work, respect reduced motion, and never wake a requested nap.</p><div class="actions"><button type="button" data-momo-style="cosplay-random">Another random outfit</button><button type="button" data-momo-style="cosplay-move">Try his character move</button><button type="button" data-momo-style="appearance">Appearance settings</button></div>`;
+        const current = ensure(owner, collection);
+        if (!current) return '';
+        const source =
+          a.prefs().cosplaySource === 'collections'
+            ? collection.ids.map(id => series.get(id).name).join(', ')
+            : current.series.name + ' · Matching your background';
+        return `<h3>${esc(current.character.name)} · ${esc(current.outfit.label)}</h3><p>${esc(source)}</p><p>Character moves pause for your work and requested naps and respect reduced motion.</p><div class="actions"><button type="button" data-momo-style="cosplay-random">Another random outfit</button><button type="button" data-momo-style="cosplay-move"${a.prefs().cosplayMoves === false ? ' disabled' : ''}>Try his character move</button></div>`;
       },
     };
   }
@@ -344,6 +440,8 @@
     apply,
     validate,
     fields,
+    values,
+    syncFields,
     install,
     enabled,
     activeFor,

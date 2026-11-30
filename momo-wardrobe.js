@@ -315,7 +315,11 @@
     );
   }
   function install(a) {
-    const cosplay = root.WorkHubMomoCosplay?.install(a);
+    const characterWardrobe = root.WorkHubMomoCosplay;
+    const cosplay = characterWardrobe?.install(a);
+    const collectionDrafts = new WeakMap();
+    const canChooseCollections = () =>
+      !!(characterWardrobe && a.ready() && a.canChooseCollections?.());
     let active = null,
       next = Date.now() + 80000,
       owner = '',
@@ -406,21 +410,73 @@
       lastHobby = n;
       play(HOBBIES[n][0], true);
     }
+    function chooseCollections() {
+      if (!canChooseCollections()) return;
+      const prefs = a.savedPrefs();
+      a.openModal(
+        'Companion collections',
+        `<form id="momoCollectionsForm" data-access-feature="studio.theme">
+          ${characterWardrobe.fields(prefs)}
+          <div class="modal-actions"><button type="button" data-action="cancel">Cancel</button><button type="submit" class="primary">Save companion settings</button></div>
+        </form>`
+      );
+      const form = document.getElementById('momoCollectionsForm');
+      collectionDrafts.set(form, { owner: a.owner(), generation: a.generation() });
+    }
     function gallery() {
       mount();
       if (!owner) return;
       finish();
       cosplay?.finish();
       const current = look(a.prefs(), owner);
+      const characterLook = cosplay?.gallery();
+      const everyday = `<h3>${esc(current.label)}</h3><p>Your regular wardrobe can change at 6 am, noon and 7 pm, or you can keep a fixed outfit in Appearance.</p>`;
       a.openModal(
         'Wardrobe & hobbies',
-        `<section class="momo-wardrobe-gallery">${cosplay && root.WorkHubMomoCosplay.activeFor(a.prefs()) ? cosplay.gallery() : `<span class="hub-kicker">A LITTLE LIFE OF HIS OWN</span><h3>${esc(current.label)}</h3><p>Automatic wardrobe changes at 6 am, noon and 7 pm using your device’s local time. Morning and afternoon have different outfits; night brings one of 8 pajama designs in 12 colours, with a different design each night. The night outfit stays through midnight until 6 am. Choose Automatic in Appearance, or keep a fixed outfit. Headphones are optional.</p>${cosplay ? '<p>Choose an anime or cartoon background in Theme Studio for matching character outfits and moves.</p>' : ''}<button type="button" data-momo-style="appearance">Choose outfit & accessories</button>`}<h3>His hobby shelf</h3><p>Try a quiet, in-place activity. Automatic hobbies wait for ordinary backgrounds while matching character routines follow anime and cartoon backgrounds. You can try a hobby here at any time when he is awake.</p><div class="momo-hobby-grid">${HOBBIES.map(([id, label, icon]) => `<button type="button" data-momo-style="hobby" data-kind="${id}"><span aria-hidden="true">${icon}</span>${esc(label)}</button>`).join('')}</div></section>`
+        `<section class="momo-wardrobe-gallery">${characterLook || everyday}
+          <div class="actions">${canChooseCollections() ? '<button type="button" class="primary" data-momo-style="collections">Choose anime & cartoons</button>' : ''}
+          <button type="button" data-momo-style="appearance">Appearance settings</button></div>
+          <h3>His hobby shelf</h3><p>Try a quiet activity while your companion is awake. When character outfits are active, automatic routines follow the current character.</p>
+          <div class="momo-hobby-grid">${HOBBIES.map(([id, label, icon]) => `<button type="button" data-momo-style="hobby" data-kind="${id}"><span aria-hidden="true">${icon}</span>${esc(label)}</button>`).join('')}</div></section>`
       );
     }
+    for (const type of ['input', 'change']) {
+      document.addEventListener(type, event => {
+        if (event.target.closest?.('[data-momo-cosplay-controls]'))
+          characterWardrobe?.syncFields(event.target.form);
+      });
+    }
+    document.addEventListener('submit', event => {
+      const form = event.target;
+      if (form.id !== 'momoCollectionsForm') return;
+      event.preventDefault();
+      const draft = collectionDrafts.get(form);
+      if (
+        !draft ||
+        !form.closest('dialog[open]') ||
+        !canChooseCollections() ||
+        draft.owner !== a.owner() ||
+        draft.generation !== a.generation()
+      ) {
+        a.tell('Reopen companion settings for the current account.', true);
+        return;
+      }
+      try {
+        const values = characterWardrobe.values(form, a.savedPrefs());
+        characterWardrobe.validate(values);
+        if (a.saveCollections(values)) {
+          collectionDrafts.delete(form);
+          a.closeModal();
+        }
+      } catch (error) {
+        a.tell(error.message, true);
+      }
+    });
     document.addEventListener('click', event => {
       const b = event.target.closest?.('[data-momo-style]');
       if (!b) return;
       if (b.dataset.momoStyle === 'gallery') gallery();
+      else if (b.dataset.momoStyle === 'collections') chooseCollections();
       else if (b.dataset.momoStyle === 'appearance') {
         finish();
         cosplay?.finish();
@@ -457,6 +513,8 @@
       { capture: true, passive: true }
     );
     document.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && event.target.matches?.('[data-momo-cosplay-search]'))
+        event.preventDefault();
       if (
         event.key === 'Escape' ||
         (event.target.closest?.('#hubPet') && event.key.startsWith('Arrow'))

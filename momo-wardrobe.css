@@ -187,3 +187,82 @@ body:is([data-photo-background='page'], [data-photo-background='both']) .mv-atmo
     background: var(--hub-bg) !important;
   }
 }
+
+.momo-cosplay-controls {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+#modal:has(#momoCollectionsForm) {
+  max-width: 48rem;
+}
+.momo-cosplay-controls p {
+  margin: 0;
+}
+.momo-cosplay-controls label {
+  margin: 0;
+}
+.momo-cosplay-controls .hub-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.momo-cosplay-controls .hub-check input {
+  margin: 0;
+}
+.momo-cosplay-controls select,
+.momo-cosplay-controls input[type='search'] {
+  width: 100%;
+}
+.momo-cosplay-library {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--hub-border);
+  border-radius: 12px;
+  background: var(--hub-surface-soft);
+}
+.momo-cosplay-library [hidden],
+.momo-cosplay-library[hidden] {
+  display: none;
+}
+.momo-cosplay-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+  max-height: min(14rem, 30dvh);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.momo-cosplay-list fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--hub-border);
+  border-radius: 9px;
+}
+.momo-cosplay-list legend {
+  padding-inline: 4px;
+  color: var(--hub-text);
+  font-weight: 690;
+}
+.momo-cosplay-list .hub-check {
+  min-height: 35px;
+  margin: 0;
+  padding: 4px 0;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+.momo-cosplay-list .hub-check input {
+  flex-shrink: 0;
+}
+@media (max-width: 540px) {
+  .momo-cosplay-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .momo-cosplay-list .hub-check {
+    min-height: 42px;
+  }
+}

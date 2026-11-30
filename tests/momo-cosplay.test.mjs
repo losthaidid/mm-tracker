@@ -70,6 +70,43 @@ test('all 40 backgrounds restrict random outfits and routines to their own cast'
     }
   }
 });
+test('chosen anime and cartoons share one wardrobe and behaviour pool independently of backgrounds', t => {
+  const h = setup(t);
+  h.p.patternSet = '';
+  h.p.cosplaySource = 'collections';
+  h.p.cosplaySeries = ['spongebob-squarepants', 'naruto'];
+  h.w.Math.random = () => 0;
+  h.ui.mount();
+  const first = h.ui.snapshot().look;
+  assert.equal(first.series.id, 'naruto');
+  assert.ok(h.ui.play());
+  assert.ok(first.character.moves.includes(h.ui.snapshot().active));
+  h.p.patternSet = 'dragon-ball-orbs';
+  h.apply();
+  assert.equal(h.ui.snapshot().look.key, first.key);
+  assert.equal(h.life.sceneOwner(), 'cosplay');
+  h.ui.finish();
+  h.w.Math.random = () => 0.999;
+  assert.ok(h.ui.rotate());
+  const second = h.ui.snapshot().look;
+  assert.equal(second.series.id, 'spongebob-squarepants');
+  assert.ok(h.ui.play());
+  assert.ok(second.character.moves.includes(h.ui.snapshot().active));
+  h.p.cosplayMoves = false;
+  h.ui.mount();
+  assert.equal(h.ui.snapshot().active, null);
+  assert.equal(h.ui.snapshot().look.key, second.key);
+  assert.equal(h.ui.play(), false);
+  h.p.cosplaySeries = [];
+  h.apply();
+  assert.equal(h.ui.snapshot().look, null);
+  assert.equal(h.pet.dataset.cosplaySeries, undefined);
+  h.p.cosplaySource = 'background';
+  h.ui.mount();
+  assert.equal(h.ui.snapshot().look.series.id, 'dragon-ball');
+  assert.throws(() => h.E.validate({ cosplaySeries: ['naruto', 'naruto'] }), /valid.*collections/);
+  assert.throws(() => h.E.validate({ cosplaySeries: ['missing-show'] }), /valid.*collections/);
+});
 test('changing backgrounds immediately cancels the old transformation and restores each collection on return',t=>{
   const h=setup(t);h.character('Goku','saiyan-blue');const goku=h.ui.snapshot().look.key;
   assert.equal(h.ui.play(),true);assert.ok(h.pet.querySelector('.mc-transform-hair path'));

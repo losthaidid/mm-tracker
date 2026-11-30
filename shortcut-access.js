@@ -33,6 +33,7 @@
   const settingForms = {
     hubHeaderForm: 'hubSettingsHeader',
     hubTheme: 'appearance',
+    momoCollectionsForm: 'appearance',
     visibilityForm: 'tab-visibility',
     listsForm: 'edit-lists',
     taskFieldSettingsForm: 'task-custom-fields',

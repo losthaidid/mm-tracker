@@ -60,6 +60,8 @@
     hobbies: true,
     cosplayEnabled: true,
     cosplayMoves: true,
+    cosplaySource: 'background',
+    cosplaySeries: [],
     displayMode: 'auto',
     density: 'comfortable',
     desk: true,
@@ -3348,9 +3350,21 @@
       v.radius = Number(v.radius);
       for (const k of ['sounds', 'mascot', 'roaming', 'desk', 'hobbies'])
         v[k] = form.elements.namedItem(k)?.checked ?? prefs()[k];
-      for (const k of ['cosplayEnabled', 'cosplayMoves'])
-        v[k] = form.elements.namedItem(k)?.checked ?? prefs()[k] ?? true;
+      Object.assign(v, root.WorkHubMomoCosplay?.values(form, prefs()));
       return v;
+    }
+    function saveCompanionCollections(values) {
+      const previous = themePreview;
+      if (previous) themePreview = { ...previous, ...values };
+      try {
+        const saved = save(h => Object.assign(h.preferences, values), 'Companion settings saved.');
+        if (saved) return true;
+      } catch (error) {
+        themePreview = previous;
+        throw error;
+      }
+      themePreview = previous;
+      return false;
     }
     async function handle(el) {
       const action = el.dataset.hub,
@@ -4315,7 +4329,7 @@
         $('hubCommandResults').innerHTML = commands(el.value);
         commandPalette?.mount();
       }
-      if (el.form?.id === 'hubTheme') {
+      if (el.form?.id === 'hubTheme' && !el.hasAttribute('data-momo-cosplay-search')) {
         try {
           if (el.name === 'accent' || el.name.startsWith('color-'))
             el.form.elements.namedItem('theme').value = 'custom';
@@ -4328,7 +4342,7 @@
       try {
         if (['hubItemFeedbackTarget', 'hubTaskFeedbackTarget'].includes(el.id))
           refreshFeedbackHistory(el.form);
-        if (el.form?.id === 'hubTheme') {
+        if (el.form?.id === 'hubTheme' && !el.hasAttribute('data-momo-cosplay-search')) {
           if (el.name === 'background' && el.form.elements.namedItem('patternSet'))
             el.form.elements.namedItem('patternSet').value = '';
           if (el.name === 'font' && el.form.elements.namedItem('patternTypography'))
@@ -4860,7 +4874,11 @@
     wardrobe = root.WorkHubMomoWardrobe.install({
       ready: () => a.cloud().ready,
       owner: () => a.cloud().user?.id || '',
+      generation: () => a.cloud().generation,
       prefs: () => themePreview || prefs(),
+      savedPrefs: prefs,
+      canChooseCollections: () => root.WorkHubShortcutAccess.allowedSetting('appearance', a.can),
+      saveCollections: saveCompanionCollections,
       life: () => life,
       openModal: a.openModal,
       closeModal: a.closeModal,

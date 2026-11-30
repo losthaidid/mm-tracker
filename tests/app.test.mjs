@@ -4904,6 +4904,51 @@ test('Companion wardrobe: Party Hat, optional headphones, daily outfits and hobb
  const {api,document,window,db}=await app(t);await api.hub.handle({dataset:{hub:'tool',tool:'theme'}});let form=document.getElementById('hubTheme');form.elements.cosplayEnabled.checked=false;form.elements.accessory.value='party';form.elements.outfit.value='artist';form.elements.outfitPalette.value='rose';form.elements.displayMode.value='smooth';form.elements.hobbies.checked=false;api.hub.submit(form);await settle();assert.equal(document.getElementById('hubPet').dataset.accessory,'party');assert.equal(document.querySelector('#hubPetAccessory .momo-headphones'),null);assert.match(document.querySelector('#hubPetAccessory').innerHTML,/66-4/);assert.equal(document.getElementById('hubPet').dataset.outfit,'artist');assert.equal(window.WorkHubRenderProfile.largeDisplay,true);assert.equal(api.parseBackup(api.payload(api.state())).workhub.preferences.hobbies,false);
  const restored=await app(t,{remote:copy(db.row),login:false});await restored.api.loadCloud(sessionUser);assert.equal(restored.api.state().workhub.preferences.outfit,'artist');assert.equal(restored.document.getElementById('hubPet').dataset.accessory,'party');form=document.getElementById('hubTheme');form.elements.accessory.value='headphones';api.hub.submit(form);await settle();assert.ok(document.querySelector('#hubPetAccessory .momo-headphones'));assert.equal(document.querySelectorAll('#hubPet .momo-headphones').length,1);
 });
+test('Companion collections save separately from the website theme and restrict the wardrobe after reload', async t => {
+  const ctx = await app(t);
+  const { api, document, window, db } = ctx;
+  const before = copy(api.state().workhub.preferences);
+  const pet = document.getElementById('hubPet');
+  assert.equal(pet.dataset.cosplaySeries, undefined);
+  api.hub.life.menu();
+  document.querySelector('[data-momo="wardrobe"]').click();
+  document.querySelector('[data-momo-style="collections"]').click();
+  const form = document.getElementById('momoCollectionsForm');
+  assert.ok(form);
+  changeBookingField(window, form, 'cosplaySource', 'collections');
+  assert.equal(form.querySelector('[data-momo-cosplay-library]').hidden, false);
+  const search = form.querySelector('[data-momo-cosplay-search]');
+  const first = form.querySelector('input[value="naruto"]');
+  const second = form.querySelector('input[value="spongebob-squarepants"]');
+  search.value = 'spongebob';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(first.parentElement.hidden, true);
+  assert.equal(second.parentElement.hidden, false);
+  second.click();
+  search.value = 'naruto';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  first.click();
+  assert.equal(form.querySelector('[data-momo-cosplay-count]').textContent, '2 collections selected');
+  submitLocal(window, form);
+  await settle();
+  assert.equal(document.getElementById('modal').open, false);
+  assert.deepEqual(copy(api.state().workhub.preferences), {
+    ...before, cosplaySource: 'collections', cosplaySeries: ['naruto', 'spongebob-squarepants'],
+  });
+  assert.ok(['naruto', 'spongebob-squarepants'].includes(pet.dataset.cosplaySeries));
+  const restored = await app(t, {remote:copy(db.row), login:false});
+  await restored.api.loadCloud(sessionUser);
+  assert.deepEqual(copy(restored.api.state().workhub.preferences.cosplaySeries), ['naruto', 'spongebob-squarepants']);
+  assert.ok(['naruto', 'spongebob-squarepants'].includes(restored.document.getElementById('hubPet').dataset.cosplaySeries));
+  await restored.api.hub.handle({dataset:{hub:'tool', tool:'theme'}});
+  const theme = restored.document.getElementById('hubTheme');
+  assert.equal(theme.elements.cosplaySource.value, 'collections');
+  theme.elements.cosplayMoves.checked = false;
+  restored.api.hub.submit(theme);
+  await settle();
+  assert.equal(restored.api.state().workhub.preferences.cosplayMoves, false);
+  assert.deepEqual(copy(restored.api.state().workhub.preferences.cosplaySeries), ['naruto', 'spongebob-squarepants']);
+});
 test('Companion hobbies: manual previews work after opening his menu, stay at the placed position and never wake a nap',async t=>{
  const {api,document,window,frames}=await app(t);const pet=document.getElementById('hubPet'),before=pet.style.left;api.hub.life.menu();document.querySelector('[data-momo="wardrobe"]').click();await settle();assert.ok(document.querySelector('.momo-hobby-grid'));document.querySelector('[data-momo-style="hobby"][data-kind="reading"]').click();assert.equal(api.hub.wardrobe.snapshot().active,'reading');assert.equal(pet.style.left,before);pointer(window,pet.querySelector(':scope > button'),'pointerdown',900,300,91);pointer(window,document,'pointerup',900,300,91);assert.equal(api.hub.wardrobe.snapshot().active,null);api.hub.life.goHome();for(const[id,fn]of[...frames]){frames.delete(id);fn(window.performance.now()+10000);}api.hub.life.tick();assert.equal(api.hub.wardrobe.play('gardening'),false);assert.equal(api.hub.life.sleeping(),true);
 });
