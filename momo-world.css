@@ -288,26 +288,6 @@ body .momo-elastic-card {
 .momo-elastic-card video {
   visibility: hidden;
 }
-.momo-adventure-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
-  padding: 13px 0;
-  margin-top: 13px;
-  border-top: 1px solid var(--hub-border);
-}
-.momo-adventure-actions .hub-kicker {
-  grid-column: 1/-1;
-  font-size: 0.58rem;
-  margin-bottom: 3px;
-}
-.momo-adventure-actions button {
-  font-size: 0.75rem;
-  text-align: left;
-  padding: 9px 10px;
-  border-radius: 12px;
-  background: var(--hub-surface-soft);
-}
 .momo-nudge-open {
   display: block !important;
   width: fit-content;

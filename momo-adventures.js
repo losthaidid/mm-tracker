@@ -1326,36 +1326,6 @@
           )}</div><p class="hub-meta">These choices stay on this device. Work nudges appear only while this page is open and skip snoozed or closed work.</p><div class="actions"><button type="button" data-adventure="rename">Change my name</button><button type="button" data-adventure="trick">Try a soccer surprise</button><button type="button" data-adventure="visitor">Invite a visitor friend</button></div><div class="modal-actions"><button type="submit" class="primary">Save adventures</button></div></form>`
       );
     }
-    function decorateMenu() {
-      const menu = $('hubMomoMenu');
-      if (!menu || menu.querySelector('[data-adventure]')) return;
-      finish();
-      const title = menu.querySelector('strong');
-      if (title) title.textContent = 'A little time with ' + name();
-      menu.setAttribute('aria-label', 'Play with ' + name());
-      const add = document.createElement('div');
-      add.className = 'momo-adventure-actions';
-      add.innerHTML =
-        '<span class="hub-kicker">LET’S MAKE A LITTLE MISCHIEF</span>' +
-        [
-          ['trick', '⚽ Soccer surprise'],
-          ['sprint', '↝ A speedy lap'],
-          ['window', '☁ Look out the window'],
-          ['pull', '↔ A tiny tug'],
-          ['visitor', '✦ Meet a visitor'],
-          ['nudge', '◷ A work nudge'],
-          ['rename', '✎ Change my name'],
-          ['settings', '⚙ Adventure settings'],
-        ]
-          .map(([k, l]) => '<button type="button" data-adventure="' + k + '">' + l + '</button>')
-          .join('');
-      menu.insertBefore(add, menu.querySelector('.momo-menu-actions'));
-      a.life()?.layout();
-      for (const node of menu.querySelectorAll('[data-momo="theatre"],[data-momo="close"]')) {
-        if (node.dataset.momo === 'theatre') node.textContent = name() + '’s tiny theatre';
-        else node.setAttribute('aria-label', 'Close ' + name() + ' controls');
-      }
-    }
     function mount() {
       const next = a.ready() ? a.owner() : '';
       if (next !== owner) {
@@ -1521,7 +1491,7 @@
       if (kind === 'offer') offerTrick();
       if (kind === 'umbrella') a.life()?.umbrella();
     }
-    root.addEventListener('workhub:momo-menu', decorateMenu);
+    root.addEventListener('workhub:momo-menu', () => finish());
     document.addEventListener(
       'click',
       event => {
@@ -1529,7 +1499,7 @@
         if (!b) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        $('hubMomoMenu')?.remove();
+        a.life()?.closeMenu(true);
         const k = b.dataset.adventure;
         try {
           if (k === 'stop') finish();

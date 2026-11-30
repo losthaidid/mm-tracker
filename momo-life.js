@@ -476,35 +476,33 @@
       }
       const menu = $('hubMomoMenu');
       if (menu && el) {
-        const w = Math.min(280, v.w - 24),
-          x = parseFloat(el.style.left) || 0,
-          y = parseFloat(el.style.top) || 0;
-        Object.assign(menu.style, {
-          maxHeight: v.h - 24 + 'px',
-          width: w + 'px',
-          left:
-            Math.max(v.x + 12, Math.min(v.x + v.w - w - 12, x + w > v.x + v.w ? x - w + 80 : x)) +
-            'px',
-          top:
-            Math.max(
-              v.y + 12,
-              Math.min(
-                v.y + v.h - Math.min(v.h - 24, menu.scrollHeight || 450) - 12,
-                y > v.y + v.h / 2
-                  ? y - Math.min(v.h - 24, menu.scrollHeight || 450) - 10
-                  : y + (parseFloat(el.style.height) || 144) + 8
-              )
-            ) + 'px',
-        });
         menu.hidden = !safe();
+        if (!menu.hidden) placeMenu(menu, el.getBoundingClientRect(), v);
       }
       const ball = $('hubMomoBall');
       if (ball) ball.hidden = !safe();
+    }
+    function placeMenu(menu, anchor, v) {
+      const w = Math.min(376, v.w - 24);
+      menu.style.width = w + 'px';
+      menu.style.maxHeight = v.h - 24 + 'px';
+      const h = Math.min(menu.getBoundingClientRect().height, v.h - 24);
+      const preferred = {
+        x: (anchor.left + anchor.right - w) / 2,
+        y: anchor.top > v.y + v.h / 2 ? anchor.top - h - 10 : anchor.bottom + 10,
+      };
+      const { freePosition } = root.WorkHubMomoBehaviourEngine;
+      const position =
+        freePosition(preferred, { w, h }, v, [anchor]) || freePosition(preferred, { w, h }, v, []);
+      if (!position) return;
+      menu.style.left = position.x + 'px';
+      menu.style.top = position.y + 'px';
     }
     function mount() {
       const next = a.ready() ? a.owner?.() || 'local' : '';
       if (next !== owner) {
         owner = next;
+        closeMenu();
         ballResumeUntil = 0;
         cancelTravel();
         endGesture();
@@ -545,10 +543,71 @@
         endUmbrella();
         cancelHomeDrag();
         cancelTravel();
-        $('hubMomoMenu')?.remove();
+        closeMenu();
         $('hubMomoBall')?.remove();
       }
       layout();
+    }
+    function closeMenu(restoreFocus = false) {
+      const el = $('hubMomoMenu');
+      if (!el) return false;
+      el.remove();
+      if (restoreFocus) pet()?.querySelector('[data-hub="pet"]')?.focus({ preventScroll: true });
+      return true;
+    }
+    function actionTabs() {
+      const pinned = !!a.pinned?.();
+      return [
+        [
+          'play',
+          'Play',
+          [
+            ['pat', 'Give a little pat', '♡'],
+            ['ball', $('hubMomoBall') ? 'Put ball away' : 'Play ball', '◉'],
+            ['trick', 'Soccer surprise', '⚽', 'adventure'],
+            ['sprint', 'A speedy lap', '↝', 'adventure'],
+            ['gesture', 'Show me a move', '✦'],
+            ['pull', 'A tiny tug', '↔', 'adventure'],
+            ['quip', 'Tell me something silly', '☺'],
+          ],
+        ],
+        [
+          'explore',
+          'Explore',
+          [
+            ['visitor', 'Meet a visitor', '✧', 'adventure'],
+            ['window', 'Look out the window', '☁', 'adventure'],
+            ['rain', 'Umbrella moment', '☂'],
+            ['theatre', 'Tiny theatre', '♫'],
+            ['discover', 'Desk discoveries', '⌕'],
+            ['nudge', 'A work nudge', '◷', 'adventure'],
+          ],
+        ],
+        [
+          'rest',
+          'Rest',
+          [
+            ['home', 'Go home & nap', '⌂'],
+            ['sleep', 'A tiny sleep break', '☾'],
+            ['sit', 'Unfold a chair & whistle', '♪'],
+            ['come', 'Come here…', '↳'],
+            ['perch', 'Find a perch', '◇'],
+            ['pin', 'Stay here', '⌖', 'momo', pinned, pinned ? 'Pinned' : 'Can roam'],
+          ],
+        ],
+        [
+          'settings',
+          'Settings',
+          [
+            ['wardrobe', 'Wardrobe & hobbies', '♢'],
+            ['rename', 'Change my name', '✎', 'adventure'],
+            ['settings', 'Adventure settings', '⚙', 'adventure'],
+            ['moments-settings', 'Little moment settings', '✧'],
+            ['quiet', 'Quiet time', '◌', 'momo', quiet, quiet ? 'On' : 'Off'],
+            ['place-home', 'Put my home here', '⌂'],
+          ],
+        ],
+      ];
     }
     function menu() {
       if (nap) {
@@ -559,33 +618,74 @@
       if (reaction && !nap) pose('idle');
       reaction = null;
       cancelTravel();
-      if ($('hubMomoMenu')) {
-        $('hubMomoMenu').remove();
-        return;
-      }
+      if (closeMenu(true)) return;
       a.stop();
       restUntil = Date.now() + 15000;
       const el = document.createElement('aside');
       el.id = 'hubMomoMenu';
       el.className = 'hub-private-only';
-      el.setAttribute('aria-label', 'Play with Momo');
+      el.setAttribute('aria-labelledby', 'momoMenuTitle');
+      const groups = actionTabs();
       el.innerHTML =
-        '<div class="flex-title"><strong>A little time with Momo</strong><button type="button" data-momo="close" aria-label="Close Momo controls">×</button></div><p>My eyes follow you. Bring your cursor close for a surprise, or pick me up for a little protest.</p><div class="momo-menu-actions"><button data-momo="pat">Give a little pat</button><button data-momo="ball">' +
-        ($('hubMomoBall') ? 'Put ball away' : 'Play ball') +
-        '</button><button data-momo="come">Come here…</button><button data-momo="perch">Find a perch</button><button data-momo="gesture">Show me a little move</button><button data-momo="sit">Unfold a chair & whistle</button><button data-momo="sleep">A tiny sleep break</button><button data-momo="home">' +
-        'Go home & nap' +
-        '</button><button data-momo="pin" aria-pressed="' +
-        !!a.pinned?.() +
-        '">' +
-        (a.pinned?.() ? 'Allow automatic movement' : 'Stay here') +
-        '</button><button data-momo="wardrobe">Wardrobe & hobbies</button><button data-momo="place-home">Put my home here</button><button data-momo="rain">Umbrella moment</button><button data-momo="quip">Tell me something silly</button><button data-momo="theatre">Momo’s tiny theatre</button><button data-momo="discover">Desk discoveries</button><button data-momo="moments-settings">Little moment settings</button><button data-momo="quiet" aria-pressed="' +
-        quiet +
-        '">' +
-        (quiet ? 'Turn on little chats' : 'Quiet time · pause little chats') +
-        '</button></div><small>I sometimes nod off, tidy my hair, daydream or lose my balance. Little chats appear about every 1–2 minutes while you’re not typing or focusing. Dragging or arrow-key placement keeps me where you put me. Choose Allow automatic movement to let me move again. Quiet time pauses speech; reduced motion pauses my animations.</small>';
+        '<div class="momo-menu-header"><span class="momo-menu-mark" aria-hidden="true">✦</span><div class="momo-menu-identity"><span>Your companion</span><strong id="momoMenuTitle"></strong></div><button type="button" data-momo="close" aria-label="Close companion controls">×</button></div>' +
+        '<div class="momo-menu-tabs" role="tablist" aria-label="Companion actions">' +
+        groups
+          .map(
+            ([id, label], i) =>
+              `<button type="button" role="tab" id="momo-tab-${id}" aria-controls="momo-panel-${id}" aria-selected="${!i}" tabindex="${i ? -1 : 0}">${label}</button>`
+          )
+          .join('') +
+        '</div>' +
+        groups
+          .map(
+            ([id, , actions], i) =>
+              `<section id="momo-panel-${id}" class="momo-menu-panel" role="tabpanel" aria-labelledby="momo-tab-${id}"${i ? ' hidden' : ''}><div class="momo-menu-actions">${actions
+                .map(
+                  ([action, label, icon, kind = 'momo', pressed, state]) =>
+                    `<button type="button" data-${kind}="${action}"${state ? ` aria-pressed="${pressed}"` : ''}><span class="momo-action-icon" aria-hidden="true">${icon}</span><span class="momo-action-label">${label}${state ? `<small>${state}</small>` : ''}</span></button>`
+                )
+                .join('')}</div></section>`
+          )
+          .join('');
+      el.querySelector('#momoMenuTitle').textContent = a.prefs().mascotName || 'Momo';
+      const tabs = [...el.querySelectorAll('[role="tab"]')];
+      function select(tab) {
+        for (const button of tabs) {
+          const active = tab === button;
+          button.setAttribute('aria-selected', String(active));
+          button.tabIndex = active ? 0 : -1;
+          $(button.getAttribute('aria-controls')).hidden = !active;
+        }
+        layout();
+        tab.focus({ preventScroll: true });
+      }
+      el.addEventListener('click', event => {
+        const tab = event.target.closest('[role="tab"]');
+        if (tab) select(tab);
+      });
+      el.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closeMenu(true);
+          return;
+        }
+        const i = tabs.indexOf(event.target);
+        if (i < 0) return;
+        const index = {
+          ArrowLeft: (i + tabs.length - 1) % tabs.length,
+          ArrowRight: (i + 1) % tabs.length,
+          Home: 0,
+          End: tabs.length - 1,
+        }[event.key];
+        if (!Number.isInteger(index)) return;
+        event.preventDefault();
+        select(tabs[index]);
+      });
       document.body.append(el);
-      layout();
       root.dispatchEvent(new CustomEvent('workhub:momo-menu'));
+      layout();
+      tabs[0].focus({ preventScroll: true });
     }
     function chase() {
       if (nap) return;
@@ -910,7 +1010,7 @@
           event.stopImmediatePropagation();
           const action = el.dataset.momo;
           if (action === 'home' && Date.now() < homeSuppress) return;
-          $('hubMomoMenu')?.remove();
+          closeMenu(true);
           if (action === 'close') return;
           if (action === 'wardrobe') {
             root.dispatchEvent(new CustomEvent('workhub:momo-wardrobe'));
@@ -1015,7 +1115,7 @@
         armed = false;
         endGesture();
         reaction = null;
-        $('hubMomoMenu')?.remove();
+        closeMenu();
         $('hubMomoBall')?.remove();
         cancelTravel();
         ballResumeUntil = 0;
@@ -1055,6 +1155,9 @@
     root.visualViewport?.addEventListener('resize', () => {
       cancelHomeDrag();
       layout();
+    });
+    root.visualViewport?.addEventListener('scroll', () => {
+      if ($('hubMomoMenu')) layout();
     });
     function tick() {
       if (
@@ -1149,6 +1252,7 @@
     return {
       mount,
       menu,
+      closeMenu,
       layout,
       busy,
       tick,

@@ -3234,12 +3234,50 @@ test('Momo world: rename follows account, backup and controls without treating n
  ui.renameForm();let f=document.getElementById('momoNameForm');f.elements.namedItem('mascotName').value='<b>Mini</b>';submitLocal(window,f);await settle();
  assert.equal(api.state().workhub.preferences.mascotName,'<b>Mini</b>');assert.equal(db.calls.length,1);assert.equal(db.row.document.data.workhub.preferences.mascotName,'<b>Mini</b>');
  assert.equal(api.parseBackup(api.payload(api.state())).workhub.preferences.mascotName,'<b>Mini</b>');
- api.hub.life.menu();const menu=document.getElementById('hubMomoMenu');assert.equal(menu.querySelector('strong').textContent,'A little time with <b>Mini</b>');assert.equal(menu.querySelector('b'),null);assert.match(document.querySelector('#hubPet>button').getAttribute('aria-label'),/^<b>Mini<\/b>,/);
+ api.hub.life.menu();const menu=document.getElementById('hubMomoMenu');assert.equal(menu.querySelector('#momoMenuTitle').textContent,'<b>Mini</b>');assert.equal(menu.querySelector('b'),null);assert.match(document.querySelector('#hubPet>button').getAttribute('aria-label'),/^<b>Mini<\/b>,/);
  menu.querySelector('[data-adventure="rename"]').click();f=document.getElementById('momoNameForm');assert.equal(f.elements.namedItem('mascotName').value,'<b>Mini</b>');assert.equal(f.querySelector('b'),null);f.elements.namedItem('mascotName').value='x'.repeat(33);submitLocal(window,f);assert.equal(api.state().workhub.preferences.mascotName,'<b>Mini</b>');assert.match(document.getElementById('toast').textContent,/1–32/);api.closeModal();
  api.hub.moments.settings();assert.match(document.getElementById('momentsSettingsForm').textContent,/<b>Mini<\/b>/);assert.equal(document.querySelector('#momentsSettingsForm b'),null);api.closeModal();
  api.hub.setTool('theme');api.showTab('studio');assert.match(document.getElementById('hubTheme').textContent,/Show <b>Mini<\/b>/);assert.equal(document.querySelector('#hubTheme label b'),null);
  const reopened=await app(t,{remote:copy(db.row),login:false});await reopened.api.loadCloud(sessionUser);await settle();assert.equal(reopened.api.hub.adventures.snapshot().name,'<b>Mini</b>');
  const bad=copy(api.state());bad.workhub.preferences.mascotName='bad\nname';assert.throws(()=>api.validate(bad),/companion name/);
+});
+
+test('Companion action panel groups every control and supports keyboard switching and dismissal', async t => {
+  const { api, document, window } = await app(t);
+  api.hub.life.menu();
+  const menu = document.getElementById('hubMomoMenu');
+  const tabs = [...menu.querySelectorAll('[role="tab"]')];
+  const panels = [...menu.querySelectorAll('[role="tabpanel"]')];
+  assert.deepEqual(tabs.map(tab => tab.textContent), ['Play', 'Explore', 'Rest', 'Settings']);
+  assert.equal(menu.querySelectorAll('.momo-menu-actions button').length, 25);
+  assert.equal(new Set([...menu.querySelectorAll('.momo-menu-actions button')].map(button =>
+    button.dataset.momo || button.dataset.adventure
+  )).size, 25);
+  assert.deepEqual(panels.map(panel => panel.hidden), [false, true, true, true]);
+  assert.equal(document.activeElement, tabs[0]);
+
+  const press = key => document.activeElement.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+  );
+  press('ArrowLeft');
+  assert.equal(document.activeElement, tabs[3]);
+  assert.equal(tabs[3].getAttribute('aria-selected'), 'true');
+  assert.equal(panels[3].hidden, false);
+  assert.ok(panels[3].querySelector('[data-momo="wardrobe"]'));
+  assert.ok(panels[3].querySelector('[data-adventure="settings"]'));
+  press('Home');
+  assert.equal(document.activeElement, tabs[0]);
+  tabs[2].click();
+  assert.equal(document.activeElement, tabs[2]);
+  assert.ok(panels[2].querySelector('[data-momo="home"]'));
+  assert.deepEqual(tabs.map(tab => tab.tabIndex), [-1, -1, 0, -1]);
+  press('Escape');
+  assert.equal(menu.isConnected, false);
+  assert.equal(document.activeElement, document.querySelector('#hubPet > button'));
+
+  api.hub.life.menu();
+  document.getElementById('tabs').click();
+  assert.equal(document.getElementById('hubMomoMenu'), null);
 });
 
 test('Momo world: opening greeting waits for forms, waves once, and resets for the next account',async t=>{

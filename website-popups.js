@@ -8,6 +8,7 @@
   const editors = new WeakMap();
   const confirming = new WeakSet();
   let gesture = null;
+  let companionTap = null;
 
   function fields(dialog) {
     return JSON.stringify(
@@ -140,6 +141,10 @@
       dialog.close();
   }
 
+  function companionOutside(target) {
+    return target.closest?.('#hubMomoMenu, #hubPet') ? null : doc.getElementById('hubMomoMenu');
+  }
+
   doc.addEventListener(
     'pointerdown',
     event => {
@@ -148,12 +153,30 @@
         dialog && event.button === 0 && backdrop(event, dialog)
           ? { dialog, id: event.pointerId, released: false }
           : null;
+      const companion =
+        !dialog &&
+        event.pointerType === 'touch' &&
+        event.isPrimary &&
+        companionOutside(event.target);
+      companionTap = companion
+        ? { menu: companion, id: event.pointerId, x: event.clientX, y: event.clientY }
+        : null;
     },
     true
   );
   doc.addEventListener(
     'pointerup',
     event => {
+      // Mobile Safari can omit click events on non-interactive page content.
+      if (
+        companionTap &&
+        companionTap.id === event.pointerId &&
+        Math.hypot(event.clientX - companionTap.x, event.clientY - companionTap.y) <= 8 &&
+        companionOutside(event.target) === companionTap.menu &&
+        !topDialog()
+      )
+        companionTap.menu.remove();
+      companionTap = null;
       if (gesture && gesture.id === event.pointerId && backdrop(event, gesture.dialog))
         gesture.released = true;
       else gesture = null;
@@ -164,6 +187,7 @@
     'pointercancel',
     () => {
       gesture = null;
+      companionTap = null;
     },
     true
   );
@@ -181,8 +205,7 @@
         }
         return;
       }
-      const companion = doc.getElementById('hubMomoMenu');
-      if (companion && !event.target.closest?.('#hubMomoMenu, #hubPet')) companion.remove();
+      companionOutside(event.target)?.remove();
     },
     true
   );

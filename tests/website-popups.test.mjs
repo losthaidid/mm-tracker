@@ -127,3 +127,24 @@ test('the companion menu dismisses when a page control is clicked', t => {
   assert.equal(menu.isConnected, false);
   assert.equal(clicks, 1);
 });
+
+test('a touch on blank page content dismisses the companion menu without a click', t => {
+  const { d, w } = setup(t);
+  d.body.insertAdjacentHTML('beforeend', '<p id="blank">Page content</p><aside id="hubMomoMenu"></aside>');
+  const menu = d.getElementById('hubMomoMenu');
+  const blank = d.getElementById('blank');
+  function touch(target, type, x) {
+    target.dispatchEvent(new w.PointerEvent(type, {
+      bubbles: true, pointerType: 'touch', pointerId: 1, isPrimary: true, clientX: x, clientY: 30,
+    }));
+  }
+  touch(menu, 'pointerdown', 30);
+  touch(menu, 'pointerup', 30);
+  assert.equal(menu.isConnected, true);
+  touch(blank, 'pointerdown', 30);
+  touch(blank, 'pointerup', 80);
+  assert.equal(menu.isConnected, true);
+  touch(blank, 'pointerdown', 30);
+  touch(blank, 'pointerup', 31);
+  assert.equal(menu.isConnected, false);
+});

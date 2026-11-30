@@ -3930,34 +3930,176 @@ body:not([data-motion='off']) #hubPet[data-pose='stretch'] .pet-body {
 #hubMomoMenu {
   position: fixed;
   z-index: 105;
+  display: flex;
+  flex-direction: column;
   max-height: calc(100dvh - 24px);
-  overflow: auto;
-  padding: 17px;
+  overflow: hidden;
   border: 1px solid var(--hub-border);
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--hub-surface);
-  box-shadow: var(--hub-shadow-raised);
+  box-shadow: 0 3px 8px #17253516, 0 18px 54px #17253538;
+  color: var(--hub-text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.25;
+}
+#hubMomoMenu[hidden],
+#hubMomoMenu [hidden] {
+  display: none;
+}
+.momo-menu-header {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--hub-border);
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--hub-lavender) 62%, var(--hub-surface)),
+    color-mix(in srgb, var(--hub-mint) 44%, var(--hub-surface))
+  );
+}
+.momo-menu-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  background: var(--hub-surface);
+  color: var(--hub-text);
+  box-shadow: 0 2px 6px #17253514;
+  font-size: 1.4rem;
+}
+.momo-menu-identity > span {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--hub-muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.momo-menu-identity > strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 1.25rem;
+  font-weight: 750;
+  line-height: 1.15;
+}
+#hubMomoMenu [data-momo='close'] {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hub-surface) 75%, transparent);
+  font-size: 1.35rem;
+  line-height: 1;
+}
+.momo-menu-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  margin: 10px 12px 0;
+  padding: 3px;
+  border: 1px solid var(--hub-border);
+  border-radius: 14px;
+  background: var(--hub-surface-soft);
+}
+#hubMomoMenu [role='tab'] {
+  min-height: 44px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--hub-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+#hubMomoMenu [role='tab']:hover {
   color: var(--hub-text);
 }
-#hubMomoMenu > p,
-#hubMomoMenu > small {
-  font-size: 0.82rem;
-  color: var(--hub-muted);
+#hubMomoMenu [aria-selected='true'] {
+  background: var(--hub-surface);
+  border-color: var(--hub-border);
+  color: var(--hub-text);
+  box-shadow: 0 1px 3px #17253518;
 }
-#hubMomoMenu .flex-title > button {
-  min-height: 32px;
-  padding: 4px 9px;
+.momo-menu-panel {
+  flex: 0 1 252px;
+  min-height: 0;
+  padding: 10px 12px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .momo-menu-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 15px 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 7px;
+  min-height: 100%;
 }
-.momo-menu-actions button {
-  min-height: 44px;
-  padding: 9px;
-  font-size: 0.81rem;
+#momo-panel-play [data-momo='quip'] {
+  grid-column: 1 / -1;
+}
+#hubMomoMenu .momo-menu-actions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px;
+  border-radius: 12px;
+  color: var(--hub-text);
+  text-align: left;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.momo-action-icon {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--hub-lavender) 72%, var(--hub-surface));
+  font-size: 0.95rem;
+}
+#momo-panel-explore .momo-action-icon {
+  background: color-mix(in srgb, var(--hub-blue-soft) 72%, var(--hub-surface));
+}
+#momo-panel-rest .momo-action-icon {
+  background: color-mix(in srgb, var(--hub-mint) 72%, var(--hub-surface));
+}
+#momo-panel-settings .momo-action-icon {
+  background: color-mix(in srgb, var(--hub-peach) 72%, var(--hub-surface));
+}
+.momo-action-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.momo-action-label small {
+  display: block;
+  margin-top: 2px;
+  color: var(--hub-muted);
+  font-size: 0.7rem;
+  font-weight: 550;
+}
+#hubMomoMenu button[aria-pressed='true'] {
+  border-color: var(--hub-accent);
+}
+#hubMomoMenu button:focus-visible {
+  outline-offset: -3px;
+}
+@media (max-height: 380px) {
+  .momo-menu-header {
+    padding-block: 6px;
+  }
+  .momo-menu-tabs {
+    margin-top: 6px;
+  }
 }
 #hubMomoBall {
   position: fixed;
