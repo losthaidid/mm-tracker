@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 process.env.TZ='Asia/Kuala_Lumpur';
 
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const workspaceAssets=(document,selector,template)=>[...document.querySelectorAll(selector),...document.getElementById(template).content.querySelectorAll(selector)];
 const copy=value=>JSON.parse(JSON.stringify(value));
 const settle=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
 async function unzipReport(blob){const bytes=Buffer.from(await blob.arrayBuffer()),entries={};let offset=0;while(bytes.readUInt32LE(offset)===0x04034b50){const size=bytes.readUInt32LE(offset+18),nameLength=bytes.readUInt16LE(offset+26),extraLength=bytes.readUInt16LE(offset+28),name=bytes.subarray(offset+30,offset+30+nameLength).toString(),start=offset+30+nameLength+extraLength;assert.equal(bytes.readUInt16LE(offset+8),0);entries[name]=bytes.subarray(start,start+size).toString();offset=start+size;}assert.equal(bytes.readUInt32LE(offset),0x02014b50);return entries;}
@@ -23,7 +24,7 @@ async function app(t,{storage={},rpcError=null,remote=null,login=true,styles=fal
  if(startupTimers){let timeoutId=0;window.setTimeout=(callback,delay)=>{startupTimers.set(++timeoutId,{callback,delay});return timeoutId;};window.clearTimeout=id=>startupTimers.delete(id);}else window.setTimeout=()=>0;window.setInterval=(callback,ms)=>{intervals.push({callback,ms});return intervals.length;};
  window.requestAnimationFrame=callback=>{const id=nextFrame++;frames.set(id,callback);return id;};window.cancelAnimationFrame=id=>frames.delete(id);
  const baseStyle=window.document.createElement('style');baseStyle.textContent=readFileSync(new URL('../base.css',import.meta.url),'utf8');window.document.head.append(baseStyle);
- if(styles){const style=window.document.createElement('style');style.textContent=[...window.document.querySelectorAll('link[rel="stylesheet"]')].map(link=>new URL(link.href).pathname.split('/').at(-1)).filter(file=>file!=='base.css').map(file=>readFileSync(new URL('../'+file,import.meta.url),'utf8')).join('\n');window.document.head.append(style);}
+ if(styles){const style=window.document.createElement('style');style.textContent=workspaceAssets(window.document,'link[rel="stylesheet"]','workspaceStyles').map(link=>new URL(link.getAttribute('href'),window.document.baseURI).pathname.split('/').at(-1)).filter(file=>file!=='base.css').map(file=>readFileSync(new URL('../'+file,import.meta.url),'utf8')).join('\n');window.document.head.append(style);}
  window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
  window.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
  window.confirm=()=>true; window.WorkHubDialogs={confirm:async(...args)=>window.confirm(...args),sync(){},configure(){}};
@@ -49,7 +50,7 @@ async function app(t,{storage={},rpcError=null,remote=null,login=true,styles=fal
  };
  if(cloudClient)window.MMTrackerSupabase={createClient:()=>client};
  // Use production's script order, replacing only the network client with the stub above.
- for(const script of window.document.querySelectorAll('script[src]')){const file=new URL(script.src).pathname.split('/mm-tracker/')[1];if(!['supabase-client.js','app.js','website-dialogs.js'].includes(file))window.eval(readFileSync(new URL('../'+file,import.meta.url),'utf8'));}
+ for(const script of workspaceAssets(window.document,'script[src]','workspaceScripts')){const file=new URL(script.getAttribute('src'),window.document.baseURI).pathname.split('/mm-tracker/')[1];if(!['supabase-client.js','workspace-loader.js','app.js','website-dialogs.js'].includes(file))window.eval(readFileSync(new URL('../'+file,import.meta.url),'utf8'));}
  window.eval(readFileSync(new URL('../app.js',import.meta.url),'utf8')+`\nwindow.api={
   hub,access,filesLibrary,handoverWorkspace,projectItemsWorkspace,userManagement,editVisibility,saveVisibility,workspaceReset,scheduleTimeStatus,reviewPastPlans,queueCloudReview,state:()=>state,steps:()=>STEPS,cloud,KEY,payload,parseBackup,emptyState,validate,mutate,loadCloud,flushCloud,refreshCloud,retryCloud,closeModal,
   openMMAreaManager,saveMMAreas,editLists,saveLists,editMMAreaDraft,canonicalArea,summarizeGovernanceRows,

@@ -5,12 +5,14 @@ import {JSDOM} from 'jsdom';
 
 const root=new URL('../',import.meta.url);
 const html=readFileSync(new URL('index.html',root),'utf8');
+const workspaceAssets=(document,selector,template)=>[...document.querySelectorAll(selector),...document.getElementById(template).content.querySelectorAll(selector)];
+
 
 test('production loads existing local assets, engines before interfaces, and the application last',t=>{
  const dom=new JSDOM(html,{url:'https://losthaidid.github.io/mm-tracker/'});t.after(()=>dom.window.close());
  const {document}=dom.window;
- const scripts=[...document.querySelectorAll('script[src]')].map(s=>new URL(s.src).pathname.split('/mm-tracker/')[1]);
- const styles=[...document.querySelectorAll('link[rel="stylesheet"]')].map(s=>new URL(s.href).pathname.split('/mm-tracker/')[1]);
+ const scripts=workspaceAssets(document,'script[src]','workspaceScripts').map(s=>new URL(s.getAttribute('src'),document.baseURI).pathname.split('/mm-tracker/')[1]);
+ const styles=workspaceAssets(document,'link[rel="stylesheet"]','workspaceStyles').map(s=>new URL(s.getAttribute('href'),document.baseURI).pathname.split('/mm-tracker/')[1]);
  for(const file of [...scripts,...styles])assert.ok(existsSync(new URL(file,root)),file+' exists');
  assert.equal(new Set(scripts).size,scripts.length);
  assert.equal(scripts.at(-1),'app.js');assert.equal(styles[0],'base.css');assert.equal(styles.at(-1),'custom.css');
@@ -37,7 +39,7 @@ test('audience window loads only its isolated renderer and controller, with no a
  const scripts=[...dom.window.document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src').split('?')[0]);
  assert.deepEqual(scripts,['./process-canvas-art.js','./audience-view.js','./audience.js']);
  assert.match(dom.window.document.querySelector('meta[http-equiv="Content-Security-Policy"]').content,/connect-src 'none'/);
- const main=new JSDOM(html);t.after(()=>main.window.close());const order=[...main.window.document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src').split('?')[0]);
+ const main=new JSDOM(html);t.after(()=>main.window.close());const order=workspaceAssets(main.window.document,'script[src]','workspaceScripts').map(s=>s.getAttribute('src').split('?')[0]);
  assert.ok(order.indexOf('./audience-view.js')<order.indexOf('./presenter.js'));assert.ok(order.indexOf('./presenter.js')<order.indexOf('./rehearsal.js'));
 });
 test('private presenter shell loads no account client and keeps network access closed',t=>{

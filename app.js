@@ -10946,36 +10946,11 @@ function openCloudAccount() {
     `<p>Signed in as <strong>${esc(cloud.user.email)}</strong>.</p><p>Changes save automatically to this private account. Recovery, backup, restore, and sign-out controls are available from Settings.</p><div class="view-details"><div><div class="detail-label">Cloud status</div><div class="detail-value">${esc(cloud.status)}</div></div><div><div class="detail-label">Revision</div><div class="detail-value">${cloud.revision}</div></div><div><div class="detail-label">Pending upload</div><div class="detail-value">${cloud.pending || cloud.inFlight ? 'Yes' : 'No'}</div></div></div><div class="modal-actions"><button type="button" data-action="cancel">Close</button><button class="primary" type="button" data-action="cloud-change-password">Change password</button></div>`
   );
 }
-function passwordRecoveryUrl() {
-  return location.origin + location.pathname;
-}
 function openPasswordResetRequest() {
   closeSettingsMenu();
   const remembered = ($('cloudEmail')?.value || cloud.user?.email || '').trim();
-  openModal(
-    'Reset your password',
-    `<form id="passwordResetRequestForm"><p class="muted">Enter the email used for this tracker. Supabase will send a secure recovery link; no new account will be created.</p><label for="passwordResetEmail">Tracker email</label><input id="passwordResetEmail" name="email" type="email" autocomplete="username" value="${esc(remembered)}" required><p id="passwordResetMessage" class="hint" role="status" aria-live="polite"></p><div class="modal-actions"><button type="button" data-action="cancel">Cancel</button><button class="primary" type="submit">Send recovery email</button></div></form>`
-  );
-}
-async function submitPasswordResetRequest(form) {
-  const message = $('passwordResetMessage'),
-    button = form.querySelector('button[type="submit"]'),
-    email = form.elements.namedItem('email').value.trim();
-  button.disabled = true;
-  message.textContent = 'Sending recovery email…';
-  try {
-    const { error } = await cloud.client.auth.resetPasswordForEmail(email, {
-      redirectTo: passwordRecoveryUrl(),
-    });
-    if (error) throw error;
-    form.elements.namedItem('email').value = '';
-    message.textContent =
-      'If a tracker login exists for that email, a recovery link has been sent. Open it on this device to choose a new password.';
-  } catch (err) {
-    message.textContent = err.message || 'The recovery email could not be sent. Try again shortly.';
-  } finally {
-    button.disabled = false;
-  }
+  openModal('Reset your password', window.WorkHubCloudAuth.resetForm());
+  $('passwordResetEmail').value = remembered;
 }
 function openPasswordChange(recovery = false) {
   closeSettingsMenu();
@@ -11129,40 +11104,6 @@ async function cloudAction(b) {
   }
   return false;
 }
-async function submitCloudAuth(form) {
-  const button = form.querySelector('button[type="submit"]'),
-    email = form.elements.namedItem('email').value.trim(),
-    password = form.elements.namedItem('password').value,
-    signup = form.elements.namedItem('mode').value === 'signup';
-  $('cloudAuthMessage').textContent = signup ? 'Sending your access request…' : 'Signing in…';
-  button.disabled = true;
-  try {
-    if (signup) {
-      const { error } = await cloud.client.rpc('workhub_request_access', {
-        p_email: email,
-        p_name: form.elements.namedItem('requestName').value.trim(),
-        p_reason: form.elements.namedItem('requestReason').value.trim(),
-      });
-      if (error) throw error;
-      $('cloudAuthMessage').textContent =
-        'Your request has been received. If approved, you will receive an invitation to finish account setup.';
-      return;
-    }
-    const response = await cloud.client.auth.signInWithPassword({ email, password });
-    if (response.error) throw response.error;
-    form.elements.namedItem('password').value = '';
-    if (response.data.session) {
-      $('cloudAuthMessage').textContent = '';
-      await loadCloud(response.data.session);
-    } else
-      $('cloudAuthMessage').textContent =
-        'Check your email to confirm the tracker login, then return here and sign in.';
-  } catch (err) {
-    $('cloudAuthMessage').textContent = err.message || 'Sign-in failed.';
-  } finally {
-    button.disabled = false;
-  }
-}
 function openInitialPassword() {
   openModal(
     'Finish account setup',
@@ -11200,20 +11141,16 @@ document.addEventListener('submit', event => {
     }
   })();
 });
-/** Add a request timeout while preserving a caller-provided cancellation signal. */
-function cloudFetch(input, init = {}) {
-  const controller = new AbortController(),
-    timer = setTimeout(() => controller.abort(), 20000),
-    abort = () => controller.abort();
-  init.signal?.addEventListener('abort', abort, { once: true });
-  if (init.signal?.aborted) controller.abort();
-  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
-    clearTimeout(timer);
-    init.signal?.removeEventListener('abort', abort);
-  });
-}
-/** Create the Supabase client and subscribe to auth, connectivity and cross-tab changes. */
 let cloudSessionCheck = null;
+let passwordRecoveryUser = '';
+async function loadCloudSession(session) {
+  await loadCloud(session);
+  const account = session?.user?.id;
+  if (account && account === passwordRecoveryUser && account === cloud.user?.id && !cloud.loading) {
+    passwordRecoveryUser = '';
+    openPasswordChange(true);
+  }
+}
 function openCloudSession() {
   if (cloudSessionCheck) return cloudSessionCheck;
   const generation = cloud.generation;
@@ -11224,7 +11161,7 @@ function openCloudSession() {
     .then(({ data, error }) => {
       if (generation !== cloud.generation) return;
       if (error) throw error;
-      return loadCloud(data.session);
+      return loadCloudSession(data.session);
     })
     .catch(error => {
       if (generation !== cloud.generation) return;
@@ -11241,46 +11178,38 @@ function openCloudSession() {
   return cloudSessionCheck;
 }
 function startCloud() {
-  if (!window.MMTrackerSupabase?.createClient) {
+  const handoff = window.WorkHubWorkspaceLoader?.takeCloud();
+  const auth = window.WorkHubCloudAuth;
+  cloud.client = handoff?.client || auth.createClient(cloudConfig);
+  if (!cloud.client) {
     cloud.error = true;
     cloud.status = 'Cloud sign-in could not load. Refresh this page.';
     notice();
     window.WorkHubStartup?.finish({ ready: true });
     return;
   }
-  cloud.client = window.MMTrackerSupabase.createClient(
-    cloudConfig.url,
-    cloudConfig.publishableKey,
-    {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-        storageKey: 'mm-tracker.auth.v1:' + cloudConfig.project,
-      },
-      global: { fetch: cloudFetch },
-    }
-  );
+  passwordRecoveryUser = handoff?.recoveryUser || '';
+  auth.bindSignIn(cloud.client, session => {
+    $('cloudAuthMessage').textContent = '';
+    return loadCloudSession(session);
+  });
   document.addEventListener('submit', e => {
-    if (e.target.id === 'cloudAuthForm') {
-      e.preventDefault();
-      void submitCloudAuth(e.target);
-    } else if (e.target.id === 'reauthForm') {
+    if (e.target.id === 'reauthForm') {
       e.preventDefault();
       void submitSensitiveAuth(e.target);
     } else if (e.target.id === 'passwordResetRequestForm') {
       e.preventDefault();
-      void submitPasswordResetRequest(e.target);
+      void auth.sendReset(cloud.client, e.target);
     } else if (e.target.id === 'passwordChangeForm') {
       e.preventDefault();
       void submitPasswordChange(e.target);
     }
   });
   cloud.client.auth.onAuthStateChange((event, session) => {
-    if (event === 'PASSWORD_RECOVERY')
-      setTimeout(() => void loadCloud(session).then(() => openPasswordChange(true)), 0);
-    else if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION' || event === 'SIGNED_IN')
-      setTimeout(() => void loadCloud(session), 0);
+    if (event === 'PASSWORD_RECOVERY') passwordRecoveryUser = session?.user?.id || '';
+    else if (event === 'SIGNED_OUT') passwordRecoveryUser = '';
+    if (['PASSWORD_RECOVERY', 'SIGNED_OUT', 'INITIAL_SESSION', 'SIGNED_IN'].includes(event))
+      setTimeout(() => void loadCloudSession(session), 0);
   });
   window.addEventListener('online', () => void retryCloud());
   window.addEventListener('focus', () => {
@@ -11578,15 +11507,6 @@ $('workhubUserManagement').addEventListener('click', () => {
   closeSettingsMenu();
   void userManagement.open().catch(e => tell(e.message, true));
 });
-$('cloudAuthMode').addEventListener('change', () => {
-  const request = $('cloudAuthMode').value === 'signup';
-  $('cloudRequestFields').hidden = !request;
-  $('cloudRequestName').required = request;
-  $('cloudPasswordLabel').hidden = $('cloudPassword').hidden = request;
-  $('cloudPassword').required = !request;
-  $('cloudPassword').value = '';
-  $('cloudAuthMessage').textContent = '';
-});
 const workspaceReset = WorkHubWorkspaceReset.install({
   cloud: () => cloud,
   state: () => state,
@@ -11613,7 +11533,7 @@ const workspaceReset = WorkHubWorkspaceReset.install({
         detectSessionInUrl: false,
         storageKey: 'workhub-reset:' + uid(),
       },
-      global: { fetch: cloudFetch },
+      global: { fetch: window.WorkHubCloudAuth.fetchWithTimeout },
     }),
   apply(document, revision) {
     cloud.ready = false;
@@ -11676,7 +11596,7 @@ storageManager = WorkHubStorage.install({
         detectSessionInUrl: false,
         storageKey: 'workhub-storage:' + uid(),
       },
-      global: { fetch: cloudFetch },
+      global: { fetch: window.WorkHubCloudAuth.fetchWithTimeout },
     }),
   apply(document, revision) {
     applyCloudDocument(document);

@@ -1,6 +1,26 @@
 /* Original repeating motifs inspired by anime and cartoons. Only small preference values sync. */
 (function (root) {
   'use strict';
+  const source = root.document?.currentScript?.src || root.document?.baseURI;
+  let portraitLoad;
+  function loadPortraits() {
+    if (root.WorkHubPatternCharacters) return Promise.resolve(true);
+    if (!portraitLoad)
+      portraitLoad = new Promise(resolve => {
+        const script = document.createElement('script');
+        script.src = new URL('./pattern-characters.js?v=20261119-characters-1', source);
+        script.onload = () => resolve(!!root.WorkHubPatternCharacters);
+        script.onerror = () => {
+          script.remove();
+          resolve(false);
+        };
+        document.head.append(script);
+      }).then(loaded => {
+        if (!loaded) portraitLoad = null;
+        return loaded;
+      });
+    return portraitLoad;
+  }
   const esc = value =>
     String(value ?? '').replace(
       /[&<>"']/g,
@@ -618,6 +638,16 @@
   function fields(p) {
     const active = byId.get(p.patternSet),
       group = active?.group || 'anime';
+    if (!root.WorkHubPatternCharacters)
+      void loadPortraits().then(loaded => {
+        if (!loaded) return;
+        for (const card of document.querySelectorAll('#hubTheme [data-hub="pattern-set"]')) {
+          const id = card.dataset.id;
+          card.querySelector('.pc-art').style.setProperty('--pc-card-image', image(id, 90));
+          card.querySelector('[data-pc-character]').textContent =
+            root.WorkHubPatternCharacters[id]?.name || '';
+        }
+      });
     return `<section class="hub-theme-section pc-collection" aria-labelledby="pcTitle"><div class="pc-intro"><span class="hub-kicker">40 WORLDS · ONE WORKSPACE</span><h4 id="pcTitle">Anime &amp; cartoon collections</h4><p>20 anime sets and 20 cartoon sets. Each pairs character artwork and repeating motifs with coordinated colours and heading typography. Cartoon portraits are original illustrated characters.</p></div><input type="hidden" name="patternSet" value="${esc(p.patternSet || '')}"><div class="pc-tabs" role="group" aria-label="Pattern collection"><button type="button" data-hub="pattern-group" data-group="anime" aria-pressed="${group === 'anime'}">Anime · 20</button><button type="button" data-hub="pattern-group" data-group="cartoon" aria-pressed="${group === 'cartoon'}">Cartoons · 20</button></div>${[
       'anime',
       'cartoon',
@@ -629,7 +659,7 @@
           )
             .map(
               set =>
-                `<button type="button" class="pc-set" data-hub="pattern-set" data-id="${set.id}" aria-pressed="${p.patternSet === set.id}" aria-label="Preview ${esc(set.series)}: ${esc(set.name)}"><span class="pc-art" style="--pc-card-image:${esc(image(set.id, 90))};--pc-card-page:${set.colors.page};--pc-card-ink:${set.dark ? '#f1f5fc' : '#243449'};--pc-card-font:${esc(TYPE[set.type].family)}"><span>Aa</span></span><span class="pc-card-copy"><strong>${esc(set.series)}</strong><span>${esc(set.name)}</span><span class="pc-swatches" aria-hidden="true"><i style="background:${set.accent}"></i><i style="background:${set.colors.secondary}"></i><i style="background:${set.colors.page}"></i></span><small>${TYPE[set.type].label}</small><small>${esc(root.WorkHubPatternCharacters?.[set.id]?.name || '')}</small></span></button>`
+                `<button type="button" class="pc-set" data-hub="pattern-set" data-id="${set.id}" aria-pressed="${p.patternSet === set.id}" aria-label="Preview ${esc(set.series)}: ${esc(set.name)}"><span class="pc-art" style="--pc-card-image:${esc(image(set.id, 90))};--pc-card-page:${set.colors.page};--pc-card-ink:${set.dark ? '#f1f5fc' : '#243449'};--pc-card-font:${esc(TYPE[set.type].family)}"><span>Aa</span></span><span class="pc-card-copy"><strong>${esc(set.series)}</strong><span>${esc(set.name)}</span><span class="pc-swatches" aria-hidden="true"><i style="background:${set.accent}"></i><i style="background:${set.colors.secondary}"></i><i style="background:${set.colors.page}"></i></span><small>${TYPE[set.type].label}</small><small data-pc-character>${esc(root.WorkHubPatternCharacters?.[set.id]?.name || '')}</small></span></button>`
             )
             .join('')}</div>`
       )
@@ -685,12 +715,15 @@
   let applied = '';
   function apply(p) {
     const set = byId.get(p.patternSet),
+      wantsPortrait = set && p.patternCharacters !== false,
+      artLoaded = !!root.WorkHubPatternCharacters,
       key = JSON.stringify([
         set?.id,
         p.patternStrength,
         p.patternScale,
         p.patternTypography,
         p.patternCharacters,
+        wantsPortrait && artLoaded,
       ]);
     if (key === applied) return;
     applied = key;
@@ -714,6 +747,10 @@
     style.setProperty('--pc-heading-font', TYPE[set.type].family);
     style.setProperty('--pc-heading-weight', TYPE[set.type].weight);
     style.setProperty('--pc-heading-spacing', TYPE[set.type].spacing);
+    if (wantsPortrait && !artLoaded)
+      void loadPortraits().then(loaded => {
+        if (loaded && applied === key) apply(p);
+      });
   }
   root.WorkHubPatternCollection = Object.freeze({
     SETS,
