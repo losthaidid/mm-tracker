@@ -1,0 +1,99 @@
+.fds-builder {
+  display: grid;
+  gap: 1rem;
+}
+.fds-heading h2 {
+  margin: 0 0 0.25rem;
+}
+.fds-heading p {
+  margin: 0;
+  color: var(--hub-muted);
+}
+.fds-panel {
+  display: grid;
+  gap: 1rem;
+}
+.fds-controls,
+.fds-document {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  min-width: 0;
+}
+.fds-controls > label,
+.fds-controls > [data-fds-library],
+.fds-document > label {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.fds-document {
+  border-block-start: 1px solid var(--hub-border, var(--line));
+  padding-block-start: 0.85rem;
+}
+.fds-document > div:first-child {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+.fds-builder label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+.fds-builder :is(input, textarea, select) {
+  min-width: 0;
+  width: 100%;
+  color: inherit;
+}
+.fds-builder textarea {
+  resize: vertical;
+}
+.fds-help,
+.fds-error {
+  margin: 0;
+  color: var(--hub-muted);
+  overflow-wrap: anywhere;
+}
+.fds-error {
+  color: var(--hub-danger, #b12640);
+}
+.fds-builder [data-fds-status]:empty {
+  display: none;
+}
+.fds-slots,
+.fds-cells,
+.fds-cell {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+.fds-cells {
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+.fds-cell {
+  align-content: start;
+  border: 1px solid var(--hub-border, var(--line));
+  border-radius: 0.75rem;
+  margin: 0;
+  padding: 0.75rem;
+}
+.fds-cell legend {
+  padding-inline: 0.35rem;
+  font-weight: 600;
+}
+.fds-image {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: 1rem;
+}
+.fds-image label {
+  margin-block: 0.75rem;
+}
+.fds-picture-box img:not([hidden]) {
+  display: block;
+  width: 100%;
+  max-height: 22rem;
+  object-fit: contain;
+  border-radius: 0.75rem;
+  background: var(--hub-surface-soft);
+}

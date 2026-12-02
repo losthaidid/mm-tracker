@@ -403,6 +403,12 @@
       tell: a.tell,
       download: a.download,
     });
+    const fdsBuilder = root.WorkHubFdsBuilder?.install({
+      owner: () => (a.cloud().ready && a.cloud().user?.id) || '',
+      active: () => viewTab === 'studio' && currentTool === 'fds',
+      can: a.can,
+      download: a.download,
+    });
     const sessionSplit = root.WorkHubSessionSplit?.install(a);
     const focusMinutesKey = 'mm-tracker.focus-minutes.v1',
       validFocusMinutes = n => Number.isInteger(n) && n >= 1 && n <= 1440;
@@ -2185,6 +2191,7 @@
         reader: 'JSON & IDoc Reader',
         ...(calculator ? { calculator: 'Calculator' } : {}),
         ...(pdfContents ? { 'pdf-contents': 'PDF tools' } : {}),
+        ...(fdsBuilder ? { fds: 'FDS Builder' } : {}),
         tcodes: 'SAP T-codes',
         tables: 'SAP Tables',
         focus: 'Focus room',
@@ -2215,7 +2222,7 @@
         )
         .join(
           ''
-        )}${iconCreator && a.can('studio.theme', 'edit') && a.can('workspace', 'edit') && !a.state().preferences.hiddenTabs.includes('studio.theme') ? '<button type="button" data-ic="open">Icon Creator</button>' : ''}</div>${currentTool === 'calculator' ? calculator.render() : currentTool === 'pdf-contents' ? pdfContents.render() : currentTool === 'reader' ? reader?.render() || '' : currentTool === 'screenshots' ? batchC?.cards() || '' : currentTool === 'theme' ? themeStudio() : currentTool === 'tcodes' ? (purchasingGuide ? purchasingGuide.renderHome(() => tcodes?.render() || '') : tcodes?.render() || '') : currentTool === 'tables' ? sapTables?.render() || '' : currentTool === 'focus' ? `<section class="hub-card">${focusWidget()}${prefs().desk ? desk() : ''}</section>` : currentTool === 'journey' ? `<section class="hub-card">${journey()}</section>` : currentTool === 'scrapbook' ? scrapbook() : currentTool === 'wrap' ? dailySummary() : sessionsView()}</section>`;
+        )}${iconCreator && a.can('studio.theme', 'edit') && a.can('workspace', 'edit') && !a.state().preferences.hiddenTabs.includes('studio.theme') ? '<button type="button" data-ic="open">Icon Creator</button>' : ''}</div>${currentTool === 'calculator' ? calculator.render() : currentTool === 'fds' ? fdsBuilder.render() : currentTool === 'pdf-contents' ? pdfContents.render() : currentTool === 'reader' ? reader?.render() || '' : currentTool === 'screenshots' ? batchC?.cards() || '' : currentTool === 'theme' ? themeStudio() : currentTool === 'tcodes' ? (purchasingGuide ? purchasingGuide.renderHome(() => tcodes?.render() || '') : tcodes?.render() || '') : currentTool === 'tables' ? sapTables?.render() || '' : currentTool === 'focus' ? `<section class="hub-card">${focusWidget()}${prefs().desk ? desk() : ''}</section>` : currentTool === 'journey' ? `<section class="hub-card">${journey()}</section>` : currentTool === 'scrapbook' ? scrapbook() : currentTool === 'wrap' ? dailySummary() : sessionsView()}</section>`;
     }
     function timerKey() {
       return a.cloud().user ? 'mm-tracker.timer.v1:' + a.cloud().user.id : null;
@@ -3222,6 +3229,8 @@
       viewTab = tab;
       calculator?.sync();
       pdfContents?.sync();
+      fdsBuilder?.sync();
+      fdsBuilder?.mount();
       mmKnowledge?.sync();
       mmKnowledge?.mount();
       knowledgeGarden?.sync();
@@ -4945,6 +4954,7 @@
       ) ||
       !!validator?.launchContext().dirty ||
       !!notes?.hasDraft() ||
+      !!fdsBuilder?.hasDraft() ||
       !!goLiveIssues?.hasDraft() ||
       !!procedures?.hasDraft();
     summaryCards = root.WorkHubSummaryCards.install({ ...a, unfinished });
@@ -5004,7 +5014,9 @@
       library,
       notes,
       reader,
-      patchReader: () => currentTool === 'reader' && reader?.patchRender(),
+      patchReader: () =>
+        (currentTool === 'reader' && reader?.patchRender()) ||
+        (currentTool === 'fds' && fdsBuilder?.patchRender()),
       patchKnowledge: () => mmKnowledge?.patchRender(),
       batchC,
       standup,

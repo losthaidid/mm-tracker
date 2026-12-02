@@ -1,0 +1,708 @@
+/** Local template library and Studio controls for the format-preserving Word editor. */
+(function (root) {
+  'use strict';
+
+  const E = root.WorkHubFdsEngine;
+  const doc = root.document;
+  const esc = value =>
+    String(value ?? '').replace(
+      /[&<>"']/g,
+      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+    );
+  const id = () => root.crypto.randomUUID();
+  const button = (op, label, extra = '') =>
+    '<button type="button" data-fds="' + op + '" ' + extra + '>' + esc(label) + '</button>';
+  const label = (value, max = 64) => value.trim().replace(/\s+/g, ' ').slice(0, max);
+  const metadata = item => ({
+    id: item.id,
+    kind: item.kind,
+    name: item.name,
+    savedAt: item.savedAt,
+    owner: item.owner,
+  });
+  let connection;
+  function database() {
+    if (connection) return connection;
+    connection = new Promise((resolve, reject) => {
+      if (!root.indexedDB) {
+        reject(Error('This browser cannot save templates or drafts on this device.'));
+        return;
+      }
+      const request = root.indexedDB.open('workhub-fds-builder', 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        db.createObjectStore('items');
+        db.createObjectStore('catalog', { keyPath: ['owner', 'id'] }).createIndex('owner', 'owner');
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          connection = null;
+        };
+        resolve(db);
+      };
+      request.onerror = request.onblocked = () =>
+        reject(Error('FDS storage could not be opened. Reload or close other WorkHub tabs.'));
+    }).catch(error => {
+      connection = null;
+      throw error;
+    });
+    return connection;
+  }
+  async function stored(owner, kind, key, record) {
+    const db = await database();
+    return new Promise((resolve, reject) => {
+      const writing = kind === 'save' || kind === 'delete';
+      const tx = db.transaction(['items', 'catalog'], writing ? 'readwrite' : 'readonly');
+      const items = tx.objectStore('items');
+      const catalog = tx.objectStore('catalog');
+      const compound = [owner, key];
+      let result, message;
+      if (kind === 'list' || kind === 'save') {
+        const request = catalog.index('owner').getAll(owner);
+        request.onsuccess = () => {
+          result = request.result;
+          if (kind === 'list') return;
+          if (result.length >= 12 && !result.some(item => item.id === key)) {
+            message = 'Keep up to 12 saved FDS templates and drafts on this device.';
+            tx.abort();
+            return;
+          }
+          items.put(record, compound);
+          catalog.put(metadata(record));
+        };
+      } else if (kind === 'read') {
+        const request = items.get(compound);
+        request.onsuccess = () => {
+          result = request.result;
+        };
+      } else {
+        items.delete(compound);
+        catalog.delete(compound);
+      }
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = tx.onerror = () =>
+        reject(Error(message || 'FDS storage is full or unavailable on this device.'));
+    });
+  }
+  const option = (key, name, selected) =>
+    '<option value="' +
+    esc(key) +
+    '"' +
+    (selected === key ? ' selected' : '') +
+    '>' +
+    esc(name) +
+    '</option>';
+
+  function install(a) {
+    const canRun = () => !!a.owner() && a.can('studio', 'run');
+    const canExport = () => canRun() && a.can('studio', 'export');
+    const host = () => doc.getElementById('fdsBuilder');
+    let owner = '',
+      epoch = 0,
+      saved = [],
+      storageNote = '';
+    let template = null,
+      changes = E.empty(),
+      sourceName = '',
+      outputName = '',
+      draftId = '',
+      sourceTemplateId = '';
+    let target = '',
+      rowKey = '',
+      savedKey = '',
+      status = '',
+      error = false,
+      busy = false;
+    let selectedPicture = null,
+      previewUrl = '',
+      previewToken = 0;
+    let listStarted = false,
+      dirty = false;
+
+    function releasePicture() {
+      previewToken++;
+      if (previewUrl) root.URL.revokeObjectURL(previewUrl);
+      previewUrl = '';
+    }
+    function check(account, serial) {
+      if (!canRun() || account !== a.owner() || owner !== account || serial !== epoch)
+        throw Error('The WorkHub account changed while the document was open.');
+    }
+    async function updateLibrary(account, serial) {
+      try {
+        const items = await stored(account, 'list');
+        check(account, serial);
+        saved = items.sort((a, b) => b.savedAt - a.savedAt);
+        storageNote = '';
+      } catch (e) {
+        if (account !== owner || serial !== epoch) return;
+        storageNote = e.message;
+      }
+      patchLibrary();
+    }
+    function sync() {
+      const current = canRun() ? a.owner() : '';
+      if (current !== owner) {
+        releasePicture();
+        owner = current;
+        epoch++;
+        listStarted = false;
+        template = selectedPicture = null;
+        saved = [];
+        changes = E.empty();
+        sourceName =
+          outputName =
+          draftId =
+          sourceTemplateId =
+          target =
+          rowKey =
+          savedKey =
+          status =
+          storageNote =
+            '';
+        dirty = busy = error = false;
+      }
+      if (!a.active() && previewUrl) releasePicture();
+      if (a.active() && owner && !listStarted) {
+        listStarted = true;
+        void updateLibrary(owner, epoch);
+      }
+    }
+    function library() {
+      if (!saved.length && !storageNote)
+        return '<p class="fds-help">Save a template to reuse it here. Saved templates and drafts are stored in this browser.</p>';
+      return (
+        (storageNote ? '<p class="fds-help">' + esc(storageNote) + '</p>' : '') +
+        (saved.length
+          ? '<div class="fds-controls"><label>Saved on this device<select id="fdsSaved">' +
+            option('', 'Choose a saved template or draft', savedKey) +
+            saved
+              .map(item =>
+                option(
+                  item.id,
+                  (item.kind === 'draft' ? 'Draft · ' : 'Template · ') + item.name,
+                  savedKey
+                )
+              )
+              .join('') +
+            '</select></label><div class="actions">' +
+            button('open-saved', 'Open', savedKey && !busy ? '' : 'disabled') +
+            button('delete-saved', 'Delete', savedKey && !busy ? '' : 'disabled') +
+            '</div></div>'
+          : '')
+      );
+    }
+    function patchLibrary() {
+      const region = host()?.querySelector('[data-fds-library]');
+      if (region) region.innerHTML = library();
+    }
+    const targetOptions = () => {
+      const menu = (label, items, describe) =>
+        items.length
+          ? '<optgroup label="' +
+            label +
+            '">' +
+            items.map(item => option(item.id, describe(item), target)).join('') +
+            '</optgroup>'
+          : '';
+      return (
+        menu('Text sections', template.sections, item => item.label) +
+        menu(
+          'Tables in document order',
+          template.tables,
+          item =>
+            'Table ' +
+            item.position +
+            ' · ' +
+            item.label +
+            (item.parent ? ' (nested in ' + 'table ' + item.parent.slice(1) + ')' : '')
+        ) +
+        menu(
+          'Pictures in document order',
+          template.pictures,
+          item => 'Picture ' + (Number(item.id.slice(1)) + 1) + ' · ' + item.context
+        )
+      );
+    };
+    function textFields(fields, addedId = '') {
+      if (!fields.length) return '<p class="fds-help">No editable text here.</p>';
+      return fields
+        .map((field, i) => {
+          const key = addedId ? E.addedField(addedId, field) : field.id;
+          const value = Object.hasOwn(changes.values, key)
+            ? changes.values[key]
+            : addedId
+              ? ''
+              : field.value;
+          const part =
+            field.parts > 1 ? ' · format ' + (field.index + 1) + ' of ' + field.parts : '';
+          return (
+            '<label class="fds-field">Text ' +
+            (i + 1) +
+            part +
+            '<textarea class="hub-sensitive" maxlength="' +
+            E.MAX_TEXT +
+            '" data-fds-field="' +
+            esc(key) +
+            '" rows="' +
+            (value.length > 120 || value.includes('\n') ? 4 : 2) +
+            '" spellcheck="true">' +
+            esc(value.startsWith('\n') ? '\n' + value : value) +
+            '</textarea></label>'
+          );
+        })
+        .join('');
+    }
+    function rowOptions(table) {
+      return table.rows
+        .flatMap(row => {
+          const caption = label(
+            row.cells
+              .filter(cell => cell.text)
+              .map(cell => cell.text)
+              .join(' · ')
+          );
+          const name = 'Row ' + (row.index + 1) + (caption ? ' · ' + caption : '');
+          const base = option(
+            row.id,
+            name + (changes.omitted.includes(row.id) ? ' (omitted)' : ''),
+            rowKey
+          );
+          return [
+            base,
+            ...changes.added
+              .filter(record => record.rowId === row.id)
+              .map((record, i) =>
+                option(record.id, 'Added after row ' + (row.index + 1) + ' · ' + (i + 1), rowKey)
+              ),
+          ];
+        })
+        .join('');
+    }
+    function tableEditor(table) {
+      if (!table.rows.length) return '<p>This table has no editable rows.</p>';
+      const added = changes.added.find(record => record.id === rowKey);
+      let row = table.rows.find(element => element.id === (added?.rowId || rowKey));
+      if (!row) {
+        row = table.rows[0];
+        rowKey = row.id;
+      }
+      const omitted = changes.omitted.includes(row.id) && !added;
+      const pane = omitted
+        ? '<p>This row is omitted from the export.</p>'
+        : '<div class="fds-cells">' +
+          row.cells
+            .map(
+              (cell, i) =>
+                '<fieldset class="fds-cell"><legend>Cell ' +
+                (i + 1) +
+                '</legend>' +
+                textFields(cell.fields, added?.id) +
+                cell.nested
+                  .map(next =>
+                    button(
+                      'jump',
+                      'Open nested table ' + next.slice(1),
+                      'data-target="' + next + '"'
+                    )
+                  )
+                  .join('') +
+                '</fieldset>'
+            )
+            .join('') +
+          '</div>';
+      const actions = added
+        ? button('remove-added', 'Remove added row')
+        : row.copyable
+          ? button(
+              'add-row',
+              'Add a row with this format',
+              changes.added.length < E.MAX_ROWS ? '' : 'disabled'
+            ) + button('toggle-row', omitted ? 'Restore this row' : 'Omit this row from export')
+          : '';
+      return (
+        '<div class="fds-controls"><label>Table row<select id="fdsRow">' +
+        rowOptions(table) +
+        '</select></label><div class="actions">' +
+        actions +
+        '</div></div>' +
+        (row.index === 0
+          ? '<p class="fds-help">Edit the heading text in each cell. The column widths and heading styles come from the template.</p>'
+          : '') +
+        pane
+      );
+    }
+    function imageEditor(picture) {
+      const w = (picture.width / 360000).toFixed(1);
+      const h = (picture.height / 360000).toFixed(1);
+      return (
+        '<div class="fds-image"><div class="fds-picture-box"><img alt="Selected picture" hidden data-fds-preview></div>' +
+        '<div><p class="fds-help">Template picture size ' +
+        w +
+        ' × ' +
+        h +
+        ' cm. ' +
+        'The replacement is fitted inside this frame.</p>' +
+        '<label>Replacement picture<input type="file" id="fdsPicture" accept="image/png,image/jpeg,.png,.jpg,.jpeg"' +
+        (busy ? ' disabled' : '') +
+        '></label>' +
+        (changes.images[picture.id] ? button('reset-picture', 'Use original picture') : '') +
+        '<p data-fds-image-note class="fds-help" role="status"></p></div></div>'
+      );
+    }
+    function editor() {
+      if (!template) return '';
+      const table = template.tables.find(item => item.id === target);
+      const section = template.sections.find(item => item.id === target);
+      const picture = template.pictures.find(item => item.id === target);
+      selectedPicture = picture || null;
+      const pane = table
+        ? tableEditor(table)
+        : section
+          ? textFields(section.fields)
+          : picture
+            ? imageEditor(picture)
+            : '<p>This document has no supported content slots.</p>';
+      const aside = template.pictures.length
+        ? 'Images can be replaced in the template’s existing picture frames.'
+        : 'To give this template an image slot, add a picture in Word at the intended position and upload it again.';
+      return (
+        '<section class="hub-card fds-panel"><div class="fds-controls"><label>Edit section, table, or picture' +
+        '<select id="fdsTarget" class="hub-sensitive">' +
+        targetOptions() +
+        '</select></label></div>' +
+        '<p class="fds-help">Each text box uses the template’s original formatting. ' +
+        aside +
+        '</p>' +
+        '<div class="fds-slots">' +
+        pane +
+        '</div></section>'
+      );
+    }
+    function summary() {
+      if (!template) return '';
+      return (
+        template.tables.length +
+        ' tables · ' +
+        template.pictures.length +
+        ' picture slots' +
+        (dirty ? ' · Unsaved draft' : '')
+      );
+    }
+    function render() {
+      const enabled = canRun();
+      return (
+        '<section id="fdsBuilder" class="fds-builder hub-sensitive" data-access-feature="studio"' +
+        ' data-fds-owner="' +
+        esc(owner) +
+        '"><div class="fds-heading"><h2>FDS Builder</h2>' +
+        '<p>Fill an existing Word template and download an editable .docx using its original layout.</p></div>' +
+        (!enabled
+          ? '<p>Studio Run access is required to use this tool.</p></section>'
+          : '<section class="hub-card fds-panel"><div class="fds-controls"><label>Word template (.docx)' +
+            '<input type="file" id="fdsInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"' +
+            (busy ? ' disabled' : '') +
+            '></label><div data-fds-library>' +
+            library() +
+            '</div></div>' +
+            (template
+              ? '<div class="fds-document"><div><strong>' +
+                esc(sourceName) +
+                '</strong><p class="fds-help" data-fds-summary>' +
+                summary() +
+                '</p></div><label>Export filename' +
+                '<input id="fdsName" maxlength="130" value="' +
+                esc(outputName) +
+                '"></label><div class="actions">' +
+                button('save-template', 'Save template', busy ? 'disabled' : '') +
+                button('save-draft', 'Save draft', busy ? 'disabled' : '') +
+                button(
+                  'download',
+                  'Download Word',
+                  busy || !canExport() ? 'disabled' : 'class="primary"'
+                ) +
+                '</div></div><p class="fds-help">Word may refresh fields such as the filename, date, and page numbers when you open the export.</p>'
+              : '') +
+            '<p data-fds-status role="status" class="' +
+            (error ? 'fds-error' : 'fds-help') +
+            '">' +
+            esc(status) +
+            '</p></section>' +
+            editor() +
+            '</section>')
+      );
+    }
+    function show(message, failure = false) {
+      status = message;
+      error = failure;
+      const node = host()?.querySelector('[data-fds-status]');
+      if (!node) return;
+      node.textContent = status;
+      node.className = failure ? 'fds-error' : 'fds-help';
+    }
+    function paint() {
+      const page = host();
+      if (!page || !a.active()) return;
+      const shell = doc.createElement('template');
+      shell.innerHTML = render();
+      page.replaceWith(shell.content.firstElementChild);
+      mountPicture();
+    }
+    function markChanged() {
+      dirty = true;
+      const node = host()?.querySelector('[data-fds-summary]');
+      if (node) node.textContent = summary();
+    }
+    function mountPicture() {
+      releasePicture();
+      const node = host()?.querySelector('[data-fds-preview]');
+      const picture = selectedPicture;
+      if (!node || !picture || !template || !a.active()) return;
+      const current = previewToken;
+      const source = changes.images[picture.id];
+      Promise.resolve(source || E.originalImage(template, picture))
+        .then(blob => {
+          if (!node.isConnected || current !== previewToken || !canRun()) return;
+          previewUrl = root.URL.createObjectURL(blob);
+          node.src = previewUrl;
+          node.hidden = false;
+        })
+        .catch(() => {
+          if (node.isConnected)
+            host().querySelector('[data-fds-image-note]').textContent =
+              'Picture preview is unavailable.';
+        });
+    }
+    function replaced(next, name, snapshot = null, key = '') {
+      template = next;
+      sourceName = name;
+      outputName = snapshot?.outputName || name.replace(/\.docx$/i, '');
+      changes = snapshot?.changes || E.empty();
+      draftId = snapshot ? key : '';
+      sourceTemplateId = snapshot ? snapshot.sourceTemplateId || '' : key;
+      target = next.tables[0]?.id || next.sections[0]?.id || next.pictures[0]?.id || '';
+      rowKey = '';
+      dirty = false;
+    }
+    async function keepDraft() {
+      return (
+        !dirty ||
+        root.WorkHubDialogs.confirm(
+          'Open a different document? Save the current draft first if you want to keep these changes.'
+        )
+      );
+    }
+    function safeFilename(value) {
+      return (
+        value
+          .trim()
+          .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
+          .replace(/\.docx$/i, '')
+          .replace(/[. ]+$/, '') || 'FDS'
+      );
+    }
+    async function perform(op, arg) {
+      if (!canRun() || !a.active() || busy) return;
+      if (['download', 'save-template', 'save-draft', 'image'].includes(op) && !template) return;
+      const account = owner;
+      const serial = epoch;
+      busy = true;
+      for (const control of host()?.querySelectorAll('button, input, select, textarea') || [])
+        control.disabled = true;
+      try {
+        if (op === 'upload') {
+          if (!(await keepDraft())) return;
+          check(account, serial);
+          if (!/\.docx$/i.test(arg.name) || !arg.size || arg.size > E.MAX_FILE)
+            throw Error('Choose a Word .docx template up to 25 MB.');
+          show('Opening the Word template…');
+          const next = await E.open(await arg.arrayBuffer());
+          check(account, serial);
+          savedKey = '';
+          replaced(next, arg.name);
+          show('Template opened. Select a section, table, or picture to edit.');
+        } else if (op === 'open-saved') {
+          if (!savedKey || !(await keepDraft())) return;
+          const key = savedKey;
+          show('Opening the saved document…');
+          const record = await stored(account, 'read', key);
+          if (!record) throw Error('This saved item could not be found.');
+          const next = await E.open(record.bytes);
+          check(account, serial);
+          replaced(next, record.sourceName, record.kind === 'draft' ? record : null, key);
+          show(
+            record.kind === 'draft'
+              ? 'Draft opened.'
+              : 'New document started from the saved template.'
+          );
+        } else if (op === 'save-template' || op === 'save-draft') {
+          const isDraft = op === 'save-draft';
+          if (
+            !isDraft &&
+            saved.some(item => item.kind === 'template' && item.id === sourceTemplateId)
+          ) {
+            show('This original template is already saved. Choose Save draft to keep the changes.');
+            return;
+          }
+          const fileName = safeFilename(outputName);
+          const key = isDraft ? draftId || id() : id();
+          const record = {
+            owner: account,
+            id: key,
+            kind: isDraft ? 'draft' : 'template',
+            name: isDraft ? fileName : sourceName.replace(/\.docx$/i, ''),
+            savedAt: Date.now(),
+            sourceName,
+            bytes: template.bytes,
+          };
+          if (isDraft) Object.assign(record, { outputName, changes, sourceTemplateId });
+          await stored(account, 'save', key, record);
+          check(account, serial);
+          if (isDraft) {
+            draftId = key;
+            dirty = false;
+          } else sourceTemplateId = key;
+          savedKey = key;
+          await updateLibrary(account, serial);
+          show(isDraft ? 'Draft saved on this device.' : 'Original template saved on this device.');
+        } else if (op === 'delete-saved') {
+          const key = savedKey;
+          const item = saved.find(value => value.id === key);
+          if (
+            !item ||
+            !(await root.WorkHubDialogs.confirm(
+              'Delete the saved ' + item.kind + ' from this browser?'
+            ))
+          )
+            return;
+          check(account, serial);
+          await stored(account, 'delete', key);
+          check(account, serial);
+          savedKey = '';
+          if (sourceTemplateId === key) sourceTemplateId = '';
+          if (draftId === key) {
+            draftId = '';
+            markChanged();
+          }
+          await updateLibrary(account, serial);
+          show('Saved item deleted.');
+        } else if (op === 'image') {
+          show('Fitting the picture into the original frame…');
+          const slot = selectedPicture;
+          const image = await E.fitImage(template, slot, arg);
+          check(account, serial);
+          changes.images[slot.id] = image;
+          markChanged();
+          show('Picture fitted to the original frame.');
+        } else if (op === 'download') {
+          if (!canExport())
+            throw Error('Studio Export access is required to download the Word document.');
+          show('Preparing the Word download…');
+          const bytes = await E.generate(template, changes);
+          check(account, serial);
+          if (!a.active() || !canExport()) return;
+          a.download(bytes, safeFilename(outputName) + '.docx', E.DOCX, 'studio');
+          show('Word document downloaded.');
+        }
+      } catch (e) {
+        if (account === owner && serial === epoch)
+          show(e.message || 'The document action failed.', true);
+      } finally {
+        if (account === owner && serial === epoch) {
+          busy = false;
+          paint();
+        }
+      }
+    }
+
+    doc.addEventListener('input', event => {
+      const el = event.target;
+      if (!el.closest?.('#fdsBuilder') || !canRun() || !template || busy) return;
+      if (el.id === 'fdsName') {
+        outputName = el.value;
+        markChanged();
+      } else if (el.dataset.fdsField) {
+        const key = el.dataset.fdsField;
+        const original = template.fields.get(key)?.value ?? '';
+        if (el.value === original) delete changes.values[key];
+        else changes.values[key] = el.value;
+        markChanged();
+      }
+    });
+    doc.addEventListener('change', event => {
+      const el = event.target;
+      if (!el.closest?.('#fdsBuilder') || !canRun() || busy) return;
+      if (el.id === 'fdsInput' || el.id === 'fdsPicture') {
+        if (el.files?.[0]) void perform(el.id === 'fdsInput' ? 'upload' : 'image', el.files[0]);
+      } else if (el.id === 'fdsSaved') {
+        savedKey = el.value;
+        for (const control of host().querySelectorAll(
+          '[data-fds="open-saved"],[data-fds="delete-saved"]'
+        ))
+          control.disabled = !savedKey;
+      } else if (el.id === 'fdsTarget' || el.id === 'fdsRow') {
+        if (el.id === 'fdsTarget') {
+          target = el.value;
+          rowKey = '';
+        } else rowKey = el.value;
+        paint();
+        doc.getElementById(el.id)?.focus();
+      }
+    });
+    doc.addEventListener('click', event => {
+      const el = event.target.closest?.('#fdsBuilder [data-fds]');
+      if (!el || el.disabled || !canRun() || !a.active() || busy) return;
+      const op = el.dataset.fds;
+      if (['open-saved', 'save-template', 'save-draft', 'delete-saved', 'download'].includes(op)) {
+        void perform(op);
+        return;
+      }
+      if (!template) return;
+      if (op === 'jump') {
+        target = el.dataset.target;
+        rowKey = '';
+      } else if (op === 'add-row') {
+        if (!template.rows.get(rowKey)?.copyable || changes.added.length >= E.MAX_ROWS) return;
+        const key = 'a' + id();
+        changes.added.push({ id: key, rowId: rowKey });
+        rowKey = key;
+        markChanged();
+      } else if (op === 'remove-added') {
+        const item = changes.added.find(record => record.id === rowKey);
+        if (!item) return;
+        changes.added = changes.added.filter(record => record !== item);
+        for (const key of Object.keys(changes.values))
+          if (key.startsWith(rowKey + ':')) delete changes.values[key];
+        rowKey = item.rowId;
+        markChanged();
+      } else if (op === 'toggle-row') {
+        if (!template.rows.get(rowKey)?.copyable) return;
+        if (changes.omitted.includes(rowKey))
+          changes.omitted = changes.omitted.filter(key => key !== rowKey);
+        else changes.omitted.push(rowKey);
+        markChanged();
+      } else if (op === 'reset-picture') {
+        delete changes.images[selectedPicture.id];
+        markChanged();
+      }
+      paint();
+      doc.getElementById(op === 'jump' || op === 'reset-picture' ? 'fdsTarget' : 'fdsRow')?.focus();
+    });
+    return {
+      render() {
+        sync();
+        return render();
+      },
+      sync,
+      mount() {
+        if (a.active() && host()?.querySelector('[data-fds-preview][hidden]')) mountPicture();
+      },
+      hasDraft: () => dirty,
+      patchRender: () => a.active() && !!host() && canRun() && owner === a.owner(),
+    };
+  }
+
+  root.WorkHubFdsBuilder = { install };
+})(window);
