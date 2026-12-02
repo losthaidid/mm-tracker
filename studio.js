@@ -408,6 +408,9 @@
       active: () => viewTab === 'studio' && currentTool === 'fds',
       can: a.can,
       download: a.download,
+      tell: a.tell,
+      driveIdentity: a.driveIdentity,
+      previewWordPdf: a.previewWordPdf,
     });
     const sessionSplit = root.WorkHubSessionSplit?.install(a);
     const focusMinutesKey = 'mm-tracker.focus-minutes.v1',
@@ -3743,6 +3746,7 @@
       if (action === 'privacy') {
         document.body.classList.toggle('hub-private');
         summaryCards?.sync();
+        fdsBuilder?.sync();
         syncViewModes();
         return;
       }

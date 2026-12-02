@@ -913,3 +913,12 @@ Program, unless a warranty or assumption of liability accompanies a
 copy of the Program in return for a fee.
 
                      END OF TERMS AND CONDITIONS
+
+FDS browser preview
+
+docx-preview 0.3.7 — Apache License 2.0, copyright Volodymyr Baydalka.
+Source: https://github.com/VolodymyrBaydalka/docxjs
+Official npm distribution: vendor/docx-preview/docx-preview.min.js.
+SHA-256: a011a499016a269eb048b8558a3eefc94bc33568ef434235943948ff24a40005
+Full license: vendor/docx-preview/LICENSE.
+Loaded on demand in a sandboxed preview frame.

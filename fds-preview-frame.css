@@ -1,0 +1,18 @@
+html {
+  color-scheme: light;
+  background: #e3e8f0;
+}
+body {
+  margin: 0;
+}
+#fdsPreviewPages > .fds-word-wrapper {
+  padding: 0;
+  gap: 0;
+  background: transparent;
+  align-items: stretch;
+}
+#fdsPreviewPages .fds-word-wrapper > section.fds-word {
+  box-sizing: border-box;
+  margin: 10px auto;
+  min-inline-size: 0;
+}

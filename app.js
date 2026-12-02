@@ -11364,6 +11364,8 @@ hub = WorkHubStudio.install({
   deleteLinkedWork,
   saveDriveFile: fileWorkspaceAdapter.saveDriveFile,
   driveReady: () => filesLibrary.api.connected(),
+  driveIdentity: () => filesLibrary.api.identity(),
+  previewWordPdf: (bytes, options) => filesLibrary.api.previewWordPdf(bytes, options),
   openDriveUpload: file => filesLibrary.uploadDialog(file),
   openGoLive() {
     tab = 'specs';

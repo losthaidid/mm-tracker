@@ -190,12 +190,13 @@
       dialog.className = 'fp-dialog';
       dialog.dataset.accessFeature = a.local ? 'studio' : 'files';
       dialog.setAttribute('aria-labelledby', 'fpTitle');
-      const label = a.local ? 'PDF PREVIEW' : 'FILE PREVIEW · ORIGINAL IN DRIVE';
-      const starting = a.local ? 'Opening this PDF…' : 'Loading your file securely from Drive…';
+      const label = a.label || (a.local ? 'PDF PREVIEW' : 'FILE PREVIEW · ORIGINAL IN DRIVE');
+      const starting =
+        a.starting || (a.local ? 'Opening this PDF…' : 'Loading your file securely from Drive…');
       const driveLink = a.local
         ? ''
         : `<a href="${esc(E.url(file.webViewLink))}" target="_blank" rel="noopener noreferrer">Open in Google Drive</a>`;
-      dialog.innerHTML = `<header class="fp-header"><div><span class="hub-kicker">${label}</span><h2 id="fpTitle">${esc(file.name)}</h2></div><button type="button" data-fp-close aria-label="Close file preview">Close</button></header><div class="fp-toolbar" data-fp-toolbar hidden><button type="button" data-fp-prev>Previous page</button><label>Page <input type="number" data-fp-page min="1" value="1" aria-label="PDF page"></label><button type="button" data-fp-next>Next page</button><label>Size<select data-fp-zoom aria-label="PDF preview size"><option value="1">Fit page</option><option value="1.5">Larger</option></select></label></div><p data-fp-status role="status">${starting}</p><div class="fp-content" data-fp-content></div><footer class="fp-footer"><span>Preview only · file contents are unchanged</span><div class="actions"><button type="button" data-fp-retry hidden>Try again</button>${driveLink}</div></footer>`;
+      dialog.innerHTML = `<header class="fp-header"><div><span class="hub-kicker">${esc(label)}</span><h2 id="fpTitle">${esc(file.name)}</h2></div><button type="button" data-fp-close aria-label="Close file preview">Close</button></header><div class="fp-toolbar" data-fp-toolbar hidden><button type="button" data-fp-prev>Previous page</button><label>Page <input type="number" data-fp-page min="1" value="1" aria-label="PDF page"></label><button type="button" data-fp-next>Next page</button><label>Size<select data-fp-zoom aria-label="PDF preview size"><option value="1">Fit page</option><option value="1.5">Larger</option></select></label></div><p data-fp-status role="status">${starting}</p><div class="fp-content" data-fp-content></div><footer class="fp-footer"><span>${esc(a.caption || 'Preview only · file contents are unchanged')}</span><div class="actions"><button type="button" data-fp-retry hidden>Try again</button>${driveLink}</div></footer>`;
       (document.fullscreenElement || document.body).append(dialog);
       dialog.showModal();
       dialog.addEventListener('keydown', e => e.stopPropagation());

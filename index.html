@@ -9,7 +9,7 @@
     />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; worker-src 'self' blob:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; connect-src 'self' https://aaotojqkiewbhtnrlcur.supabase.co https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; worker-src 'self' blob:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; connect-src 'self' https://aaotojqkiewbhtnrlcur.supabase.co https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'"
     />
     <title>Your workspace</title>
     <link
@@ -354,7 +354,7 @@
     <link rel="stylesheet" href="./website-dialogs.css?v=20261105-file-gallery-dialogs-1" />
     <link rel="stylesheet" href="./files-handover.css?v=20261106-handover-fiori-1" />
     <link rel="stylesheet" href="./studio-tools.css?v=20261129-2" />
-    <link rel="stylesheet" href="./fds-builder.css?v=20261202-fds-1" />
+    <link rel="stylesheet" href="./fds-builder.css?v=20261202-preview-1" />
     <link rel="stylesheet" href="./calculator.css?v=20261129-3" />
     <link rel="stylesheet" href="./project-items.css?v=20261104-project-workspace-1" />
     <link rel="stylesheet" href="./workshop.css?v=3" />
@@ -1105,8 +1105,8 @@
     <script src="./workspace-reset.js?v=20261026-workspace-6"></script>
     <script src="./vendor/qrcode/qrcode.js?v=2.0.4"></script>
     <script src="./drive-files-engine.js?v=20261105-drive-handover-1"></script>
-    <script src="./drive-files-api.js?v=20261105-file-gallery-dialogs-1"></script>
-    <script src="./file-previews.js?v=20261129-local-pdf-1"></script>
+    <script src="./drive-files-api.js?v=20261202-preview-1"></script>
+    <script src="./file-previews.js?v=20261202-preview-1"></script>
     <script src="./files-library.js?v=20261108-kept-1"></script>
     <script src="./handover-engine.js?v=20261106-handover-fiori-1"></script>
     <script src="./handover-files.js?v=20261106-handover-fiori-1"></script>
@@ -1121,13 +1121,14 @@
     <script src="./calculator.js?v=20261129-3"></script>
     <script src="./pdf-contents.js?v=20261129-1"></script>
     <script src="./fds-engine.js?v=20261202-fds-1"></script>
-    <script src="./fds-builder.js?v=20261202-fds-1"></script>
+    <script src="./fds-preview.js?v=20261202-preview-1"></script>
+    <script src="./fds-builder.js?v=20261202-preview-1"></script>
     <script src="./access-catalog.js?v=20261202-fds-1"></script>
     <script src="./shortcut-access.js?v=20261130-companion-collections-1"></script>
     <script src="./access-control.js?v=20261116-task-stacks-trash-1"></script>
     <script src="./user-management.js?v=20261029-users-1"></script>
     <script src="./reading-view.js?v=20261129-wishlist-2"></script>
-    <script src="./studio.js?v=20261202-fds-1"></script>
+    <script src="./studio.js?v=20261202-preview-1"></script>
     <!-- Empty starter records and default lists; this is not your saved account data. -->
     <script id="seedData" type="application/json">
       {
@@ -1325,6 +1326,6 @@
     <script src="./workshop-catalog.js?v=2"></script>
     <script src="./workshop-engine.js?v=2"></script>
     <script src="./workshop-ui.js?v=3"></script>
-    <script src="./app.js?v=20261130-popup-dismissal-1"></script>
+    <script src="./app.js?v=20261202-preview-1"></script>
   </body>
 </html>

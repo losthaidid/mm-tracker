@@ -97,3 +97,27 @@
   border-radius: 0.75rem;
   background: var(--hub-surface-soft);
 }
+
+.fds-preview-dialog {
+  max-width: min(70rem, calc(100vw - 1rem));
+}
+.fds-preview-dialog [data-fdsp-frame] {
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-height: 0;
+}
+.fds-preview-dialog iframe {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 12rem;
+  background: #e3e8f0;
+}
+.fds-preview-dialog :is(.fds-preview-note, [data-fdsp-status]) {
+  padding: 0.35rem 1rem;
+  flex: 0 0 auto;
+}
+.fds-preview-dialog [data-fdsp-status]:empty {
+  display: none;
+}

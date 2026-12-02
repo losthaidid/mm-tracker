@@ -148,3 +148,126 @@ async function until(met) {
     await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(met(), 'Expected browser state did not arrive');
 }
+
+test('FDS preview shows the edited export in a sandbox and rejects messages from other frames', async t => {
+  const { w, d, E } = setup(t);
+  const previews = [];
+  let active = true;
+  let cloudUploads = 0;
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  w.eval(source('fds-preview.js'));
+  const ui = w.WorkHubFdsBuilder.install({
+    owner: () => 'local-user',
+    active: () => active,
+    can: () => true,
+    driveIdentity: () => ({ id: 'drive-user' }),
+    previewWordPdf: () => { cloudUploads++; },
+  });
+  d.getElementById('view').innerHTML = ui.render();
+  const bytes = await template(w);
+  const fileInput = d.getElementById('fdsInput');
+  Object.defineProperty(fileInput, 'files', { value: [{ name: 'Template.docx', size: bytes.byteLength, arrayBuffer: async () => bytes }] });
+  fileInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await until(() => d.querySelector('#fdsRow'));
+  const field = d.querySelector('[data-fds-field]');
+  field.value = 'Preview current draft';
+  field.dispatchEvent(new w.Event('input', { bubbles: true }));
+  d.querySelector('[data-fds="preview"]').click();
+  const frame = d.querySelector('[data-fdsp-frame] iframe');
+  assert.equal(frame.getAttribute('sandbox'), 'allow-scripts');
+  frame.contentWindow.postMessage = (...args) => previews.push(args);
+  const ready = { type: 'fds-preview-ready' };
+  w.dispatchEvent(new w.MessageEvent('message', { source: w, origin: 'null', data: ready }));
+  w.dispatchEvent(new w.MessageEvent('message', { source: frame.contentWindow, origin: w.location.origin, data: ready }));
+  assert.equal(previews.length, 0);
+  w.dispatchEvent(new w.MessageEvent('message', { source: frame.contentWindow, origin: 'null', data: ready }));
+  await until(() => previews.length >= 1);
+  const [{ bytes: previewBytes }] = previews[0];
+  assert.notEqual(previewBytes, bytes);
+  assert.equal((await E.open(previewBytes)).tables[0].rows[0].cells[0].fields[0].value, 'Preview current draft');
+  assert.equal((await E.open(bytes)).tables[0].rows[0].cells[0].fields[0].value, 'Field');
+  assert.equal(cloudUploads, 0);
+  d.querySelector('[data-fdsp-close]').click();
+  assert.equal(d.querySelectorAll('dialog').length, 0);
+  assert.equal(d.querySelector('[data-fds-field]').value, 'Preview current draft');
+  d.querySelector('[data-fds="preview"]').click();
+  active = false;
+  ui.sync();
+  assert.equal(d.querySelectorAll('dialog').length, 0);
+});
+
+test('FDS preview renderer keeps page dimensions, section content and printed headers and footers', async t => {
+  const { w, d } = setup(t);
+  Object.assign(w, { TextEncoder, TextDecoder });
+  const original = await template(w);
+  const zip = await w.JSZip.loadAsync(original);
+  zip.file('_rels/.rels', `<Relationships xmlns="${REL}"><Relationship Id="rIdDocument" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`);
+  const xml = await zip.file('word/document.xml').async('string');
+  zip.file('word/document.xml', xml.replace('<w:pgMar', '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar').replace(/<w:drawing>.*?<\/w:drawing>/g, ''));
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  w.eval(source('vendor/docx-preview/docx-preview.min.js'));
+  const region = d.getElementById('view');
+  await w.docx.renderAsync(bytes, region, undefined, {
+    className: 'fds-word', useBase64URL: true, ignoreLastRenderedPageBreak: false, renderAltChunks: false,
+  });
+  const page = region.querySelector('section.fds-word');
+  assert.ok(page);
+  assert.equal(page.style.width, '595.3pt');
+  assert.equal(page.style.paddingLeft, '36.15pt');
+  assert.equal(page.querySelector('header').textContent, 'Header');
+  assert.equal(page.querySelector('footer').textContent, 'Footer');
+  assert.match(page.querySelector('table').textContent, /FieldDescription/);
+});
+
+test('FDS sends a document to the Drive PDF renderer only after confirmation', async t => {
+  const { w, d } = setup(t);
+  let approved = false;
+  const conversionCalls = [];
+  const pdfResults = [];
+  const said = [];
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  w.WorkHubDialogs = { confirm: async message => { said.push(message); return approved; } };
+  w.WorkHubFilePreviews = {
+    create: () => ({
+      close() {},
+      sync() {},
+      async open(file, read) {
+        const signal = new w.AbortController().signal;
+        const result = await read(signal);
+        assert.equal(file, result.file);
+        pdfResults.push(result);
+      },
+    }),
+  };
+  w.eval(source('fds-preview.js'));
+  const ui = w.WorkHubFdsPreview.create({
+    context: () => 'workhub-user',
+    valid: () => true,
+    canDrive: () => true,
+    driveReady: () => true,
+    driveEmail: () => 'linked@example.test',
+    driveAccount: () => 'linked-user-id',
+    convert: async bytes => {
+      conversionCalls.push(bytes);
+      return new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+    },
+    tell: assert.fail,
+  });
+  const bytes = await template(w);
+  ui.open({ name: 'FDS.docx', bytes: async () => bytes });
+  d.querySelector('[data-fdsp-drive]').click();
+  await until(() => said.length === 1);
+  assert.match(said[0], /linked@example.test/);
+  assert.match(said[0], /temporary Google Doc/);
+  assert.equal(conversionCalls.length, 0);
+  assert.ok(d.querySelector('.fds-preview-dialog[open]'));
+  approved = true;
+  d.querySelector('[data-fdsp-drive]').click();
+  await until(() => pdfResults.length === 1);
+  assert.deepEqual(conversionCalls, [bytes]);
+  assert.equal(pdfResults[0].file.name, 'FDS.pdf');
+  assert.equal(pdfResults[0].blob.type, 'application/pdf');
+  assert.equal(d.querySelector('.fds-preview-dialog'), null);
+});

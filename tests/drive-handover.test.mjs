@@ -112,3 +112,84 @@ test('Drive previews: media reads preserve bytes and perform no write or permiss
 test('Drive previews: unsupported, restricted, oversized and enormous images fail before downloading bytes',async()=>{for(const details of [{mimeType:'image/svg+xml'},{mimeType:'text/html'},{mimeType:'application/pdf',size:String(26*1024*1024)},{mimeType:'image/png',imageMediaMetadata:{width:10000,height:10000}},{mimeType:'application/pdf',capabilities:{canDownload:false}}]){const t=transport(()=>file(details));await t.api.connect(clientId);await assert.rejects(t.api.readMedia('file_001'));assert.equal(t.calls.filter(c=>c.url.includes('alt=media')).length,0);}});
 test('Drive previews: streamed limits reject oversized responses and account changes discard pending reads',async()=>{const t=transport(u=>u.searchParams.has('alt')?new Response(new Uint8Array(25),{headers:{'content-length':'25'}}):file({mimeType:'application/pdf',size:'4'}));await t.api.connect(clientId);await assert.rejects(t.api.readMedia('file_001',{maxBytes:10}),/too large/);let release;const changed=transport(u=>u.searchParams.has('alt')?new Promise(r=>release=r):file({mimeType:'application/pdf'}));await changed.api.connect(clientId);const p=changed.api.readMedia('file_001');while(!release)await Promise.resolve();changed.setOwner('another');release(new Response('data'));await assert.rejects(p,/Account changed/);});
 test('Drive previews: caller cancellation and incomplete media responses do not produce a preview',async()=>{const t=transport(u=>u.searchParams.has('alt')?new Response('123'):file({mimeType:'application/pdf',size:'4'}));await t.api.connect(clientId);await assert.rejects(t.api.readMedia('file_001'),/incomplete/);const c=new AbortController();c.abort();const before=t.calls.length;await assert.rejects(t.api.readMedia('file_001',{signal:c.signal}),/cancelled/);assert.equal(t.calls.length,before);});
+
+test('Drive FDS PDF preview sends only the generated document and removes the verified temporary copy', async () => {
+  const original = Uint8Array.from([0x50, 0x4b, 0, 255, 1, 2]).buffer;
+  const output = '%PDF-1.7\n% synthetic PDF preview';
+  const sequence = [];
+  const t = transport(async (url, request) => {
+    if (request.method === 'POST') {
+      sequence.push('create');
+      assert.equal(url.searchParams.get('uploadType'), 'multipart');
+      const body = Buffer.from(await request.body.arrayBuffer());
+      const parts = body.toString().split('\r\n\r\n');
+      const metadata = JSON.parse(parts[1].split('\r\n--')[0]);
+      assert.equal(metadata.mimeType, 'application/vnd.google-apps.document');
+      assert.match(metadata.name, /^WorkHub PDF Preview /);
+      assert.deepEqual(Object.keys(metadata.appProperties), ['fdsPreview']);
+      assert.equal(metadata.parents, undefined);
+      assert.equal(metadata.id, undefined);
+      const marker = Buffer.from('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n');
+      const start = body.indexOf(marker) + marker.length;
+      assert.deepEqual(body.subarray(start, start + original.byteLength), Buffer.from(original));
+      return { id: 'preview_001', mimeType: metadata.mimeType, ownedByMe: true, appProperties: metadata.appProperties };
+    }
+    if (url.pathname.endsWith('/preview_001/export')) {
+      sequence.push('export');
+      assert.equal(url.searchParams.get('mimeType'), 'application/pdf');
+      return new Response(output);
+    }
+    assert.equal(url.pathname, '/drive/v3/files/preview_001');
+    assert.equal(request.method, 'DELETE');
+    sequence.push('delete');
+    return new Response(null, { status: 204 });
+  });
+  await t.api.connect(clientId);
+  const blob = await t.api.previewWordPdf(original);
+  assert.equal(blob.type, 'application/pdf');
+  assert.equal(await blob.text(), output);
+  assert.deepEqual(sequence, ['create', 'export', 'delete']);
+});
+
+test('Closing the FDS PDF preview during creation still removes its private temporary copy', async () => {
+  const controller = new AbortController();
+  const sequence = [];
+  const t = transport(async (url, request) => {
+    if (request.method === 'POST') {
+      const metadata = JSON.parse((await request.body.text()).split('\r\n\r\n')[1].split('\r\n--')[0]);
+      controller.abort();
+      sequence.push('create');
+      return { id: 'preview_001', mimeType: metadata.mimeType, ownedByMe: true, appProperties: metadata.appProperties };
+    }
+    assert.ok(url.pathname.endsWith('/preview_001') && request.method === 'DELETE');
+    sequence.push('delete');
+    return new Response(null, { status: 204 });
+  });
+  await t.api.connect(clientId);
+  await assert.rejects(t.api.previewWordPdf(new Uint8Array([1]).buffer, { signal: controller.signal }), /Preview closed/);
+  assert.deepEqual(sequence, ['create', 'delete']);
+});
+
+test('An ambiguous FDS conversion upload looks up only its own temporary copy and never resends the document', async () => {
+  let work;
+  const t = transport(async (url, request) => {
+    if (request.method === 'POST') {
+      work = JSON.parse((await request.body.text()).split('\r\n\r\n')[1].split('\r\n--')[0]);
+      throw Error('Connection stopped after creation');
+    }
+    if (url.searchParams.has('q')) {
+      assert.ok(url.searchParams.get('q').includes(work.appProperties.fdsPreview));
+      return { files: [
+        { id: 'foreign_001', ownedByMe: true, mimeType: work.mimeType, appProperties: {} },
+        { id: 'preview_001', ownedByMe: true, mimeType: work.mimeType, appProperties: work.appProperties },
+      ] };
+    }
+    assert.equal(url.pathname, '/drive/v3/files/preview_001');
+    assert.equal(request.method, 'DELETE');
+    return new Response(null, { status: 204 });
+  });
+  await t.api.connect(clientId);
+  await assert.rejects(t.api.previewWordPdf(new Uint8Array([1]).buffer), /Connection stopped/);
+  assert.equal(t.calls.filter(call => call.options.method === 'POST').length, 1);
+  assert.equal(t.calls.filter(call => call.options.method === 'DELETE').length, 1);
+});

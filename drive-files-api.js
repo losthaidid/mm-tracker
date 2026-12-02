@@ -300,6 +300,113 @@
         throw Error('This is not an available WorkHub file owned by the connected Google account.');
       return f;
     }
+    function multipart(metadata, blob, key) {
+      const boundary = 'workhub_' + key;
+      return {
+        method: 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+        body: new Blob([
+          '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',
+          JSON.stringify(metadata),
+          '\r\n--' +
+            boundary +
+            '\r\nContent-Type: ' +
+            (blob.type || 'application/octet-stream') +
+            '\r\n\r\n',
+          blob,
+          '\r\n--' + boundary + '--\r\n',
+        ]),
+      };
+    }
+    async function previewWordPdf(bytes, { signal, onCleanupError = () => {} } = {}) {
+      const g = generation;
+      const allowed = () =>
+        ['create', 'export'].every(action => a.can?.('files', action) !== false) &&
+        ['run', 'export'].every(action => a.can?.('studio', action) !== false);
+      function active() {
+        check(g);
+        if (signal?.aborted) throw Error('Preview closed.');
+        if (!allowed()) throw Error('Your account cannot create or export a Drive preview.');
+      }
+      active();
+      if (
+        !Number.isSafeInteger(bytes.byteLength) ||
+        bytes.byteLength < 1 ||
+        bytes.byteLength > 5 * 1024 * 1024
+      )
+        throw Error(
+          'Drive PDF preview supports Word documents up to 5 MB. The browser preview is available for larger files.'
+        );
+      const nonce = root.crypto.randomUUID();
+      const name = 'WorkHub PDF Preview ' + nonce;
+      const docs = 'application/vnd.google-apps.document';
+      const key = 'fdsPreview';
+      const file = new Blob([bytes], {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+      const metadata = { name, mimeType: docs, appProperties: { [key]: nonce } };
+      let temporary = '';
+      let creationAttempted = false;
+      try {
+        creationAttempted = true;
+        // Complete the short creation request even if the dialog closes so cleanup gets the ID.
+        const result = await api(
+          '/files?uploadType=multipart&fields=id,mimeType,ownedByMe,appProperties',
+          multipart(metadata, file, nonce),
+          g,
+          true
+        );
+        if (
+          !E.id(result.id) ||
+          !result.ownedByMe ||
+          result.mimeType !== docs ||
+          result.appProperties?.[key] !== nonce
+        )
+          throw Error('Could not verify the temporary Google document.');
+        temporary = result.id;
+        active();
+        const pdf = await api(
+          '/files/' + temporary + '/export?mimeType=application%2Fpdf',
+          { signal },
+          g,
+          false,
+          10 * 1024 * 1024
+        );
+        active();
+        if ((await pdf.slice(0, 5).text()) !== '%PDF-')
+          throw Error('Google Drive returned an unreadable PDF.');
+        return new Blob([pdf], { type: 'application/pdf' });
+      } finally {
+        if (creationAttempted) {
+          try {
+            if (!temporary) {
+              // A failed response can still have created the file. Find only this job's private copy.
+              const search = new URLSearchParams({
+                q:
+                  "trashed=false and 'me' in owners and appProperties has { key='" +
+                  key +
+                  "' and value='" +
+                  nonce +
+                  "' }",
+                fields: 'files(id,ownedByMe,mimeType,appProperties)',
+              });
+              const { files = [] } = await api('/files?' + search, {}, g);
+              temporary =
+                files.find(
+                  f =>
+                    E.id(f.id) &&
+                    f.ownedByMe &&
+                    f.mimeType === docs &&
+                    f.appProperties?.[key] === nonce
+                )?.id || '';
+            }
+            if (temporary) await api('/files/' + temporary, { method: 'DELETE' }, g);
+          } catch {
+            onCleanupError(name);
+          }
+        }
+      }
+    }
     async function upload(blob, name, context = {}) {
       const g = generation;
       check(g);
@@ -337,23 +444,11 @@
         parents: [parent],
         appProperties: props,
       };
-      const boundary = 'workhub_' + fileId;
-      const body = new Blob([
-        '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',
-        JSON.stringify(metadata),
-        '\r\n--' + boundary + '\r\nContent-Type: ' + metadata.mimeType + '\r\n\r\n',
-        blob,
-        '\r\n--' + boundary + '--\r\n',
-      ]);
       let result;
       try {
         result = await api(
           '/files?uploadType=multipart&fields=' + encodeURIComponent(FIELDS),
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
-            body,
-          },
+          multipart(metadata, blob, fileId),
           g,
           true
         );
@@ -495,6 +590,7 @@
     }
     return {
       readMedia,
+      previewWordPdf,
       connect,
       disconnect,
       connected,

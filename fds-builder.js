@@ -99,6 +99,18 @@
     const canRun = () => !!a.owner() && a.can('studio', 'run');
     const canExport = () => canRun() && a.can('studio', 'export');
     const host = () => doc.getElementById('fdsBuilder');
+    const canPreview = () => canRun() && !doc.body.classList.contains('hub-private');
+    const preview = root.WorkHubFdsPreview?.create({
+      context: () => a.owner(),
+      valid: () => canPreview() && a.active(),
+      canDrive: () => canExport() && a.can('files', 'create') && a.can('files', 'export'),
+      driveReady: () => !!a.driveIdentity?.(),
+      driveAccount: () => a.driveIdentity?.()?.id || '',
+      driveEmail: () => a.driveIdentity?.()?.email || '',
+      convert: a.previewWordPdf,
+      tell: message => a.tell?.(message, true),
+    });
+
     let owner = '',
       epoch = 0,
       saved = [],
@@ -143,6 +155,9 @@
       patchLibrary();
     }
     function sync() {
+      preview?.sync();
+      const previewButton = host()?.querySelector('[data-fds="preview"]');
+      if (previewButton) previewButton.disabled = busy || !canPreview();
       const current = canRun() ? a.owner() : '';
       if (current !== owner) {
         releasePicture();
@@ -418,6 +433,9 @@
                 '"></label><div class="actions">' +
                 button('save-template', 'Save template', busy ? 'disabled' : '') +
                 button('save-draft', 'Save draft', busy ? 'disabled' : '') +
+                (preview
+                  ? button('preview', 'Preview Document', busy || !canPreview() ? 'disabled' : '')
+                  : '') +
                 button(
                   'download',
                   'Download Word',
@@ -660,6 +678,23 @@
         return;
       }
       if (!template) return;
+      if (op === 'preview') {
+        const source = template;
+        const draft = {
+          values: { ...changes.values },
+          added: changes.added.slice(),
+          omitted: changes.omitted.slice(),
+          images: { ...changes.images },
+        };
+        preview?.open(
+          {
+            name: safeFilename(outputName) + '.docx',
+            bytes: () => E.generate(source, draft),
+          },
+          el
+        );
+        return;
+      }
       if (op === 'jump') {
         target = el.dataset.target;
         rowKey = '';
