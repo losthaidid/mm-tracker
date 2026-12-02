@@ -6861,6 +6861,93 @@ test('SAP Terms: transaction selection opens the matching example and supports m
   assert.equal(db.calls.length, writes);
 });
 
+test('SAP MM Scenarios: PID shows its accounting document and supports speed, music, and private variants', async t => {
+  const {api, document, window, db} = await app(t);
+  const writes = db.calls.length;
+  let sounds = 0, stops = 0;
+  window.WorkHubLofi.createBuffer = () => ({});
+  window.AudioContext = class {
+    state = 'running';
+    resume() { this.state = 'running'; return Promise.resolve(); }
+    suspend() { this.state = 'suspended'; return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+    createBufferSource() {
+      return { connect() {}, disconnect() {}, start() { sounds++; }, stop() { stops++; } };
+    }
+    createGain() { return { gain: { setTargetAtTime() {} }, connect() {}, disconnect() {} }; }
+  };
+  const click = selector => {
+    const node = document.querySelector(selector);
+    assert.ok(node, selector);
+    node.click();
+  };
+  const event = (selector, type, value) => {
+    const node = document.querySelector(selector);
+    node.value = value;
+    node.dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true }));
+  };
+  api.showTab('knowledge');
+  click('[data-mmk="tab"][data-mode="mm-processes"]');
+  event('#mmprocQuery', 'input', 'PID loss');
+  click('[data-mmproc="pid-loss"]');
+  assert.match(document.getElementById('saptPosition').textContent, /Step 1 of 4/);
+  assert.equal(sounds, 0);
+  click('[data-sapt="step"][data-id="3"]');
+  assert.match(document.querySelector('.sapt-scene[aria-current="step"]').textContent, /702.+FI accounting document.+GBB\/INV/);
+  event('#saptSpeed', 'change', '2');
+  assert.equal(document.getElementById('saptSpeed').value, '2');
+  click('[data-sapt="music"]');
+  await settle();
+  assert.equal(sounds, 1);
+  api.closeModal();
+  document.getElementById('modal').dispatchEvent(new window.Event('close'));
+  assert.equal(stops, 1);
+  click('[data-mmproc-action="edit"][data-id="pid-loss"]');
+  const form = document.getElementById('mmprocEdit');
+  form.elements.namedItem('label').value = 'PID loss with our G/L';
+  form.elements.namedItem('3-debit-0-gl').value = '610999';
+  form.elements.namedItem('3-credit-0-amount').value = '30';
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.match(form.querySelector('[data-mmproc-status]').textContent, /must balance/);
+  form.elements.namedItem('3-debit-0-amount').value = '30';
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal(document.getElementById('modal').open, false);
+  click('[data-mmproc^="variant-"]');
+  click('[data-sapt="step"][data-id="3"]');
+  assert.match(document.querySelector('.sapt-scene[aria-current="step"]').textContent, /610999/);
+  api.cloud.generation++;
+  api.cloud.user = { id: 'next-account' };
+  api.showTab('knowledge');
+  assert.equal(document.getElementById('modal').open, false);
+  await api.access.load(api.cloud.user);
+  api.showTab('knowledge');
+  click('[data-mmk="tab"][data-mode="mm-processes"]');
+  assert.equal(document.querySelector('[data-mmproc^="variant-"]'), null);
+  assert.equal(db.calls.length, writes);
+});
+
+test('SAP Terms: maintain and restore a predefined entry and add a custom modifier', async t => {
+  const {api, document, window} = await app(t);
+  api.showTab('knowledge');
+  document.querySelector('[data-mmk="tab"][data-mode="terms"]').click();
+  const submit = (form, data) => {
+    for (const [key, value] of Object.entries(data)) form.elements.namedItem(key).value = value;
+    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    assert.equal(document.getElementById('modal').open, false);
+  };
+  document.querySelector('[data-sapt-card="BSX"] button').click();
+  document.querySelector('[data-sapt="edit"]').click();
+  submit(document.getElementById('saptEdit'), { title: 'Stock accounting reference' });
+  assert.match(document.querySelector('[data-sapt-card="BSX"]').textContent, /Stock accounting reference/);
+  document.querySelector('[data-sapt="add"]').click();
+  submit(document.getElementById('saptEdit'), { kind: 'modifier', key: 'GBB', modifier: 'Z91', title: 'Warehouse example', explanation: 'Example expense grouping', example: 'Use a training movement' });
+  assert.match(document.querySelector('[data-sapt-card="GBB/Z91"]').textContent, /Warehouse example/);
+  document.querySelector('[data-sapt-card="BSX"] button').click();
+  document.querySelector('[data-sapt="edit"]').click();
+  document.querySelector('[data-sapt="remove-edit"]').click();
+  assert.doesNotMatch(document.querySelector('[data-sapt-card="BSX"]').textContent, /Stock accounting reference/);
+});
+
 function provideLearningContent(window, failFirst = false) {
   const requests = [];
   window.fetch = async url => {

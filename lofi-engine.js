@@ -176,7 +176,7 @@
     swing: 0.075,
   };
   const frequency = midi => 440 * 2 ** ((midi - 69) / 12);
-  function createBuffer(context, track = 'lantern') {
+  function createBuffer(context, track = 'lantern', keysOnly = false) {
     const sin = Math.sin,
       exp = Math.exp,
       random = Math.random,
@@ -248,6 +248,7 @@
         for (const [hit, note] of groove.lead)
           key(chord[note] + 12, start + hit * beat, leadLevel, 0.36, beat * 0.8);
       }
+      if (keysOnly) continue;
       for (const [hit, interval, beats] of groove.bass) {
         const f = frequency(song.bass[harmony] + interval),
           duration = beat * beats;

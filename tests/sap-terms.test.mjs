@@ -4,13 +4,35 @@ import { test } from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 
 const context = createContext({});
-for (const file of ['mm-configuration-data.js', 'mm-configuration-engine.js', 'mm-knowledge-data.js', 'sap-terms-data.js', 'sap-transaction-scenarios.js', 'sap-terms.js']) {
+for (const file of ['mm-configuration-data.js', 'mm-configuration-engine.js', 'mm-knowledge-data.js', 'sap-terms-data.js', 'sap-transaction-scenarios.js', 'sap-mm-processes.js', 'sap-terms.js']) {
   runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context);
 }
 const { entries, refs } = context.WorkHubSapTermsData;
 const { search, highlights } = context.WorkHubSapTerms;
 const { editions, guides } = context.WorkHubMmKnowledgeData;
 const ids = new Set(entries.map(entry => entry.id));
+
+test('SAP MM process library includes the posting catalog and balanced journal examples for complete processes', () => {
+  const { scenarios, byId } = context.WorkHubSapMmProcesses;
+  const postingCount = context.WorkHubSapTransactionScenarios.scenarios.length;
+  assert.equal(scenarios.length, byId.size);
+  assert.ok(scenarios.length >= postingCount + 30);
+  for (const id of ['rfq-flow', 'quantity-contract', 'value-contract', 'scheduling-agreement', 'standard-po', 'account-assigned-po', 'nonvaluated-gr-flow', 'return-po-flow', 'intercompany-po', 'intercompany-return', 'sto-flow', 'service-po', 'subcontracting-flow', 'consignment-flow', 'pid-gain', 'pid-loss', 'pid-match', 'invoice-match-flow', 'subsequent-debit', 'subsequent-credit']) {
+    const scenario = byId.get(id);
+    assert.ok(scenario.process, id);
+    assert.ok(scenario.demo.postings.length >= 2, id);
+  }
+  for (const scenario of scenarios.filter(record => record.process)) {
+    for (const step of scenario.demo.postings.filter(record => record.debit)) {
+      const total = rows => rows.reduce((sum, row) => sum + Math.round(row.amount * 100), 0);
+      assert.equal(total(step.debit), total(step.credit), scenario.id + ': ' + step.title);
+    }
+  }
+  assert.equal(byId.get('pid-match').demo.postings.some(step => step.debit), false);
+  const loss = byId.get('pid-loss').demo.postings.at(-1);
+  assert.equal(loss.debit[0].code, 'GBB/INV');
+  assert.equal(loss.credit[0].code, 'BSX');
+});
 
 test('SAP Terms cover the IMG transaction list and standard groupings with complete examples', () => {
   const classicKeys = 'AG1 AG2 AG3 AKO AUM BO1 BO2 BO3 BSD BSV BSX COC DEL DIF EIN EKG FRE FR1 FR2 FR3 FR4 FRL FRN GBB KBS KDG KDM KDR KDV KON KTR LKW PRA PRC PRD PRG PRK PRL PRM PRP PRQ PRV PRY RAP RKA RUE TXO UMB UMD UPF VST WGB WGI WGR WPA WPM WRX WRY';

@@ -1,4 +1,4 @@
-/* Searchable SAP MM keys and account groupings with read-only posting walkthroughs. */
+/* Searchable SAP MM keys and account groupings with posting walkthroughs. */
 (function (root) {
   'use strict';
 
@@ -29,36 +29,39 @@
     const phrase = fold(text);
     return { phrase, words: phrase.split(' ').map(singular), weight };
   }
-  const index = entries.map(entry => {
-    const fields = [
-      [entry.id, 30],
-      [entry.id.replace('/', ''), 30],
-      [entry.title, 16],
-      [categories[entry.category], 3],
-      ...entry.keywords.map(text => [text, 14]),
-      [
-        entry.kind === 'key'
-          ? 'transaction event key'
-          : 'account grouping account modifier general modification',
-        4,
-      ],
-      [entry.explanation, 8],
-      [entry.demo.setup, 5],
-      [entry.check, 4],
-      ...entry.demo.postings.map(item => [item.title + ' ' + item.effect, 5]),
-    ].map(([text, weight]) => searchField(text, weight));
-    return { entry, fields };
-  });
-  const scenarioTerms = new Map(
-    scenarios.map(scenario => [
-      scenario.id,
-      new Set(entries.filter(entry => scenario.codes.some(code => highlights(entry, code)))),
-    ])
-  );
-  function search(query = '', kind = '', edition = '', transaction = '', category = '') {
+  const buildIndex = rows =>
+    rows.map(entry => {
+      const fields = [
+        [entry.id, 30],
+        [entry.id.replace('/', ''), 30],
+        [entry.title, 16],
+        [categories[entry.category], 3],
+        ...entry.keywords.map(text => [text, 14]),
+        [
+          entry.kind === 'key'
+            ? 'transaction event key'
+            : 'account grouping account modifier general modification',
+          4,
+        ],
+        [entry.explanation, 8],
+        [entry.demo.setup, 5],
+        [entry.check, 4],
+        ...entry.demo.postings.map(item => [item.title + ' ' + item.effect, 5]),
+      ].map(([text, weight]) => searchField(text, weight));
+      return { entry, fields };
+    });
+  const index = buildIndex(entries);
+  const matchesScenario = (entry, scenario) => scenario.codes.some(code => highlights(entry, code));
+  function search(
+    query = '',
+    kind = '',
+    edition = '',
+    transaction = '',
+    category = '',
+    rows = index
+  ) {
     const scenario = scenariosById.get(transaction);
     if (transaction && (!scenario || !scenarioInEdition(scenario, edition))) return [];
-    const matched = scenarioTerms.get(transaction);
     const context =
       scenario && searchField(groups[scenario.group] + ' ' + scenarioLabel(scenario), 6);
     const phrase = fold(query);
@@ -66,13 +69,13 @@
       .split(' ')
       .filter(word => word && !stopWords.has(word))
       .map(singular);
-    return index
+    return rows
       .flatMap(({ entry, fields }) => {
         if (
           (kind && entry.kind !== kind) ||
           (category && entry.category !== category) ||
           !inEdition(entry, edition) ||
-          (matched && !matched.has(entry))
+          (scenario && !matchesScenario(entry, scenario))
         )
           return [];
         if (!required.length) return [{ entry, score: 0 }];
@@ -111,6 +114,40 @@
   }
 
   const currency = new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' });
+  const exampleAccounts = {
+    Inventory: '140000',
+    'GR/IR clearing': '210000',
+    'Supplier reconciliation': '200000',
+    'Vendor payable': '200000',
+    'Maintenance supplies expense': '610000',
+    'Consumption / cost account': '610100',
+    'Service expense': '620000',
+    'Price difference': '630000',
+    'Inventory differences': '631000',
+    'Inventory count difference': '631000',
+    'Inventory difference gain': '631000',
+    'Cost of goods sold': '640000',
+    'Fixed asset': '150000',
+    'Intercompany customer receivable': '120100',
+    'Intercompany revenue': '410100',
+    'Consignment liability': '210100',
+  };
+  const modeledAccounts = new Set();
+  for (const item of [...entries, ...(root.WorkHubSapMmProcesses?.scenarios || scenarios)]) {
+    for (const step of item.demo.postings) {
+      if (step.lookup) modeledAccounts.add(step.lookup.account);
+      for (const row of [...(step.debit || []), ...(step.credit || [])])
+        modeledAccounts.add(row.account);
+    }
+  }
+  const sampleNumbers = new Map(
+    [...modeledAccounts]
+      .sort()
+      .map((account, index) => [
+        account,
+        Object.hasOwn(exampleAccounts, account) ? exampleAccounts[account] : String(900000 + index),
+      ])
+  );
   function highlights(entry, code) {
     if (!entry || !code) return false;
     if (entry.modifier === null) return code.split('/')[0] === entry.key;
@@ -128,14 +165,175 @@
       edition = '',
       transaction = '',
       playback = null,
-      timer;
+      timer,
+      speed = 1,
+      track = 'lofi',
+      volume = 32,
+      identity = '',
+      catalog = byId,
+      searchable = index;
+    const canMaintain = () => a.active() && !!a.owner() && (a.can?.('knowledge', 'edit') ?? true);
+    const storeKey = () => 'workhub.sap-account-reference.v1:' + encodeURIComponent(a.owner());
+    const editReader = () => document.querySelector('#modal[open] #saptEdit');
+    const builtIn = id => byId.get(id);
+    const working = id => catalog.get(id);
+    const audio = root.WorkHubSapWalkthroughAudio?.install(() => paintAudio());
+
+    function readEdits() {
+      const value = JSON.parse(root.localStorage.getItem(storeKey()) || '[]');
+      return Array.isArray(value) ? value : [];
+    }
+    function checked(row) {
+      if (
+        !row ||
+        !/^[A-Z0-9]{3}$/.test(row.key) ||
+        (row.modifier !== null && !/^[A-Z0-9]{0,4}$/.test(row.modifier)) ||
+        !Object.hasOwn(categories, row.category) ||
+        !['title', 'explanation', 'example'].every(
+          key =>
+            typeof row[key] === 'string' &&
+            row[key].length > 0 &&
+            row[key].length <= (key === 'title' ? 100 : 1800)
+        )
+      )
+        throw Error('Enter valid codes, a name, a description, and an example.');
+      const id = row.modifier === null ? row.key : row.key + '/' + (row.modifier || 'blank');
+      return {
+        id,
+        key: row.key,
+        modifier: row.modifier,
+        category: row.category,
+        title: row.title,
+        explanation: row.explanation,
+        example: row.example,
+      };
+    }
+    function refreshCatalog() {
+      catalog = byId;
+      searchable = index;
+      if (!a.owner()) return;
+      try {
+        const edits = readEdits().slice(0, 250);
+        if (!edits.length) return;
+        catalog = new Map(byId);
+        for (const edit of edits) {
+          let row;
+          try {
+            row = checked(edit);
+          } catch {
+            continue;
+          }
+          const source = builtIn(row.id);
+          catalog.set(row.id, {
+            ...(source || {
+              kind: row.modifier === null ? 'key' : 'modifier',
+              editions: ['ecc', 's4'],
+              sources: [],
+              guides: [],
+              historical: false,
+              lookup: 'automatic',
+              keywords: [],
+              check: 'Confirm the rule against your system configuration.',
+            }),
+            ...row,
+            demo: {
+              setup: row.example,
+              postings: source?.demo.postings || [
+                {
+                  title: 'Check the account in your system',
+                  effect: row.example,
+                  outcome: 'Configuration example',
+                },
+              ],
+            },
+          });
+        }
+        searchable = buildIndex([...catalog.values()]);
+      } catch {}
+    }
+    const find = () => search(query, kind, edition, transaction, category, searchable);
+    function edit(entry) {
+      if (!canMaintain()) return;
+      const id = entry?.id || '';
+      const saved = entry?.example;
+      stop();
+      playback = null;
+      audio?.stop();
+      a.openModal(
+        id ? 'Maintain ' + displayCode(entry) : 'Add key or modifier',
+        `<form id="saptEdit" data-id="${esc(id)}" data-access-feature="knowledge"><div class="sapt-edit-grid">
+        <label>Type<select name="kind"${id ? ' disabled' : ''}>${option('key', 'Transaction/event key', entry?.kind || 'key')}${option('modifier', 'Account modifier', entry?.kind)}</select></label>
+        <label>Transaction key<input name="key" maxlength="3" pattern="[A-Za-z0-9]{3}" required value="${esc(entry?.key || '')}"${id ? ' readonly' : ''}></label>
+        <label>Modifier (leave blank for a blank grouping)<input name="modifier" maxlength="4" pattern="[A-Za-z0-9]{0,4}" value="${esc(entry?.modifier || '')}"${id ? ' readonly' : ''}></label>
+        <label>Category<select name="category">${Object.entries(categories)
+          .map(([key, label]) => option(key, label, entry?.category))
+          .join('')}</select></label></div>
+        <label>Name<input name="title" maxlength="100" required value="${esc(entry?.title || '')}"></label>
+        <label>Description<textarea name="explanation" rows="3" maxlength="1800" required>${esc(entry?.explanation || '')}</textarea></label>
+        <label>Example<textarea name="example" rows="3" maxlength="1800" required>${esc(entry?.demo.setup || '')}</textarea></label>
+        <p class="muted">Your reference edits are saved in this browser for this account.</p>
+        <p data-sapt-edit-status role="status"></p><div class="actions">
+        <button type="submit" class="primary">Save entry</button>
+        ${saved ? `<button type="button" data-sapt="remove-edit">${builtIn(id) ? 'Restore predefined entry' : 'Remove custom entry'}</button>` : ''}
+        </div></form>`
+      );
+    }
+    function saveEdit(form, remove = false) {
+      if (!canMaintain() || editReader() !== form) return;
+      const id = form.dataset.id;
+      const existing = working(id);
+      const field = name => form.elements.namedItem(name).value.trim();
+      try {
+        const current = readEdits().map(checked);
+        if (remove) {
+          if (
+            !builtIn(id) &&
+            existing?.modifier === null &&
+            current.some(row => row.key === existing.key && row.modifier !== null)
+          )
+            throw Error('Remove this custom key’s modifiers first.');
+        } else {
+          const row = checked({
+            key: existing?.key || field('key').toUpperCase(),
+            modifier: existing
+              ? existing.modifier
+              : field('kind') === 'key'
+                ? null
+                : field('modifier').toUpperCase(),
+            category: field('category'),
+            title: field('title'),
+            explanation: field('explanation'),
+            example: field('example'),
+          });
+          if (!id && working(row.id)) throw Error('That reference entry already exists.');
+          if (row.modifier !== null && !working(row.key))
+            throw Error('Add the transaction key before creating a modifier for it.');
+          if (current.length >= 250 && !current.some(edit => edit.id === row.id))
+            throw Error('Remove a saved edit before adding another.');
+          const position = current.findIndex(edit => edit.id === row.id);
+          if (position === -1) current.push(row);
+          else current[position] = row;
+        }
+        root.localStorage.setItem(
+          storeKey(),
+          JSON.stringify(remove ? current.filter(row => row.id !== id) : current)
+        );
+        refreshCatalog();
+        updateResults();
+        a.closeModal();
+      } catch (err) {
+        form.querySelector('[data-sapt-edit-status]').textContent =
+          err.message || 'This browser could not save your edit.';
+      }
+    }
 
     const filters = (values, current, label) =>
       option('', label, current) +
       Object.entries(values)
         .map(([value, title]) => option(value, title, current))
         .join('');
-    const currentScenario = () => scenariosById.get(transaction);
+    const currentScenario = () =>
+      root.WorkHubSapMmProcesses?.byId.get(transaction) || scenariosById.get(transaction);
     function scenarioOptions() {
       return (
         option('', 'All transaction scenarios', transaction) +
@@ -158,7 +356,10 @@
       return `<section class="sapt-context" aria-labelledby="saptContextHeading"><div><span class="mmk-topic">${esc(groups[scenario.group])}</span><h3 id="saptContextHeading">${esc(scenarioLabel(scenario))}</h3></div><button type="button" class="small" data-sapt="scenario">View worked example</button></section>`;
     }
     const canListTerms = () =>
-      !transaction || [...scenarioTerms.get(transaction)].some(entry => inEdition(entry, edition));
+      !transaction ||
+      [...catalog.values()].some(
+        entry => matchesScenario(entry, currentScenario()) && inEdition(entry, edition)
+      );
     const availability = entry =>
       entry.historical
         ? '<div class="mmk-badges"><span>Historical</span></div>'
@@ -181,16 +382,16 @@
     }
     const count = results => results.length + (results.length === 1 ? ' entry' : ' entries');
     function render() {
-      const results = search(query, kind, edition, transaction, category);
+      const results = find();
       return `<section class="mmk-workspace sapt-workspace" data-access-feature="knowledge">
         <header class="mmk-hero sapt-hero"><div><h2>Transaction Keys &amp; Account Modifiers</h2><p>Follow each transaction/event key and account modifier from the business event to its posting.</p></div><div class="mmk-orbit" aria-hidden="true"><i></i><i></i><i></i></div></header>
         <div class="mmk-controls sapt-controls"><label>Search keys and modifiers<input id="saptQuery" type="search" maxlength="200" autocomplete="off" placeholder="Try GBB/VNG, 551, or freight clearing" value="${esc(query)}"></label><label>Business category<select id="saptCategory">${filters(categories, category, 'All categories')}</select></label><label>Transaction scenario<select id="saptTransaction">${scenarioOptions()}</select></label><label>Reference type<select id="saptKind">${filters(kindLabels, kind, 'All types')}</select></label><label>SAP edition<select id="saptEdition">${filters({ ...editions, historical: 'Historical' }, edition, 'All editions')}</select></label></div>
         <div id="saptContext">${scenarioContext()}</div>
-        <div id="saptTermResults"${canListTerms() ? '' : ' hidden'}><div class="mmk-results-head"><h3>Browse keys and modifiers</h3><span id="saptCount" role="status">${count(results)}</span></div><p class="sapt-category-note">Categories follow each entry’s main purpose. A key may also be used in other transaction scenarios.</p><div id="saptResults">${cards(results)}</div></div>
+        <div id="saptTermResults"${canListTerms() ? '' : ' hidden'}><div class="mmk-results-head"><h3>Account determination reference</h3><span id="saptCount" role="status">${count(results)}</span>${canMaintain() ? '<button type="button" class="small" data-sapt="add">Add key or modifier</button>' : ''}</div><p class="sapt-category-note">Categories follow each entry’s main purpose. A key may also be used in other transaction scenarios.</p><div id="saptResults">${cards(results)}</div></div>
       </section>`;
     }
     function updateResults() {
-      const results = search(query, kind, edition, transaction, category);
+      const results = find();
       $('saptTermResults').hidden = !canListTerms();
       $('saptCount').textContent = count(results);
       $('saptResults').innerHTML = cards(results);
@@ -201,16 +402,21 @@
         return `<div class="sapt-lookup"><span>Document result</span><strong>${esc(data.outcome)}</strong></div>`;
       if (data.lookup) {
         const { account, code } = data.lookup;
-        return `<div class="sapt-lookup sapt-account" data-key-match="${highlights(entry, code)}"><span>Account selected</span><code>${esc(code)}</code><strong>${esc(account)}</strong></div>`;
+        return `<div class="sapt-lookup sapt-account" data-key-match="${highlights(entry, code)}"><span>Account selected</span><code>${esc(code)}</code><strong>${esc(account)}</strong>${sampleNumbers.has(account) ? `<small>Example G/L ${sampleNumbers.get(account)}</small>` : ''}</div>`;
       }
       const column = (label, rows) =>
         `<section class="sapt-ledger-side"><h4>${label}</h4><ul>${rows
           .map(
-            ({ account, code, amount }) =>
-              `<li class="sapt-account" data-key-match="${highlights(entry, code)}"><span>${esc(account)}${code ? `<code>${esc(code)}</code>` : ''}</span><strong>${currency.format(amount)}</strong></li>`
+            ({ account, code, amount, gl }) =>
+              `<li class="sapt-account" data-key-match="${highlights(entry, code)}"><span>${esc(account)}${code ? `<code>${esc(code)}</code>` : ''}${gl ? `<small>G/L ${esc(gl)}</small>` : sampleNumbers.has(account) ? `<small>Example G/L ${sampleNumbers.get(account)}</small>` : ''}</span><strong>${currency.format(amount)}</strong></li>`
           )
           .join('')}</ul></section>`;
-      return `<div class="sapt-ledger">${column('Debit', data.debit)}${column('Credit', data.credit)}</div>`;
+      const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
+      const context = [data.company, data.document]
+        .filter(Boolean)
+        .map(value => `<span>${esc(value)}</span>`)
+        .join('');
+      return `<div class="sapt-journal"><div class="sapt-journal-head"><strong>FI accounting document</strong>${context}</div><div class="sapt-ledger">${column('Debit', data.debit)}${column('Credit', data.credit)}</div><p class="sapt-totals">Debit ${currency.format(sum(data.debit))} · Credit ${currency.format(sum(data.credit))}</p></div>`;
     }
     function scene(entry, data) {
       return `<li class="sapt-scene"><div class="sapt-trigger"><h4>${esc(data.title)}</h4><p>${esc(data.effect)}</p></div><div class="sapt-signal" aria-hidden="true"><i></i></div>${ledger(entry, data)}</li>`;
@@ -249,16 +455,17 @@
         );
       return result;
     }
-    function details({ entry, scenario, demo, id }) {
+    function details({ entry, scenario, demo, id, process }) {
       const navigation = demo.postings.length > 1 ? 'step' : 'phase';
-      const matches = scenario && scenarioTerms.get(scenario.id);
+      const matches =
+        scenario && new Set([...catalog.values()].filter(item => matchesScenario(item, scenario)));
       const family = !entry
         ? [...matches]
         : entry.kind === 'key'
-          ? entries.filter(item => item.kind === 'modifier' && item.key === entry.key)
-          : [byId.get(entry.key)];
+          ? [...catalog.values()].filter(item => item.kind === 'modifier' && item.key === entry.key)
+          : [working(entry.key)];
       const related = family.filter(
-        item => inEdition(item, edition) && (!matches || matches.has(item))
+        item => item && inEdition(item, process ? '' : edition) && (!matches || matches.has(item))
       );
       const guideIds = scenario?.guides ?? entry.guides;
       const sources = scenario?.sources ?? entry.sources.map(name => refs[name]);
@@ -268,29 +475,44 @@
         `<button type="button" class="small" data-sapt="guide" data-id="${esc(id)}">${esc(byGuide.get(id).title)} ↗</button>`;
       return `<article class="mmk-reader sapt-reader" data-access-feature="knowledge" data-sapt-entry="${esc(id)}"${scenario ? ` data-sapt-scenario="${esc(scenario.id)}"` : ''}>
         <section class="sapt-walkthrough" aria-labelledby="saptExampleTitle">
-          <div class="sapt-scenario"><h3 id="saptExampleTitle" tabindex="-1">${entry && scenario ? esc(scenarioLabel(scenario)) : 'Worked example'}</h3><p>${esc(demo.setup)}</p></div>
-          <div id="saptPlayer" class="sapt-player" data-phase="trigger" data-playing="false">
-            <div class="sapt-phase"><span id="saptPhase"></span><span id="saptPosition"></span></div>
-            <ol id="saptScenes" class="sapt-scenes" role="list" aria-label="Example steps">${demo.postings.map(data => scene(entry, data)).join('')}</ol>
+          <div class="sapt-scenario"><h3 id="saptExampleTitle" tabindex="-1">${scenario ? esc(scenarioLabel(scenario)) : 'Worked example'}</h3><p>${esc(demo.setup)}</p></div>
+          <div id="saptPlayer" class="sapt-player" data-phase="trigger" data-playing="false" data-process="${process}">
             <div class="sapt-controls-row" role="group" aria-label="Playback controls">
               <button type="button" class="small" data-sapt="previous">Previous ${navigation}</button>
               <button type="button" class="small sapt-play" data-sapt="play">Pause</button>
               <button type="button" class="small" data-sapt="next">Next ${navigation}</button>
               <button type="button" class="small" data-sapt="restart">Restart</button>
+              <label>Speed <select id="saptSpeed">${[0.75, 1, 1.5, 2].map(value => option(String(value), value + '×', String(speed))).join('')}</select></label>
             </div>
+            ${
+              audio
+                ? `<div class="sapt-controls-row" role="group" aria-label="Music controls">
+              <label>Music <select id="saptTrack">${Object.entries(
+                root.WorkHubSapWalkthroughAudio.tracks
+              )
+                .map(([id, label]) => option(id, label, track))
+                .join('')}</select></label>
+              <button type="button" class="small" data-sapt="music" aria-pressed="false">Play music</button>
+              <label>Volume <input id="saptVolume" type="range" min="0" max="100" value="${volume}"></label><span id="saptAudioStatus" role="status"></span>
+            </div>`
+                : ''
+            }
+            ${process ? `<div id="saptStepStrip" class="sapt-step-strip" role="group" aria-label="Process steps">${demo.postings.map((data, index) => `<button class="small" type="button" data-sapt="step" data-id="${index}">${esc(data.title)}</button>`).join('')}</div>` : ''}
+            <div class="sapt-phase" role="status"><span id="saptPhase"></span><span id="saptPosition"></span></div>
+            <ol id="saptScenes" class="sapt-scenes" role="list" aria-label="Example steps">${demo.postings.map(data => scene(entry, data)).join('')}</ol>
           </div>
         </section>
         ${
           entry
-            ? `<div class="sapt-lead"><div><span class="mmk-topic">${kinds[entry.kind]}</span><p>${esc(entry.explanation)}</p></div>${availability(entry)}</div>
+            ? `<div class="sapt-lead"><div><span class="mmk-topic">${kinds[entry.kind]}</span><p>${esc(entry.explanation)}</p></div>${availability(entry)}${canMaintain() ? `<button type="button" class="small" data-sapt="edit" data-id="${esc(entry.id)}">Maintain entry</button>` : ''}</div>
         <section class="mmk-section"><h3>Where to check in SAP</h3>${routes(entry)
           .map(path => `<div class="mmk-route"><p>${esc(path)}</p></div>`)
           .join('')}<p>${esc(entry.check)}</p></section>`
             : ''
         }
         ${related.length ? `<section class="mmk-section"><h3>${!entry ? 'Keys and account modifiers' : entry.kind === 'key' ? 'Account modifiers' : 'Transaction/event key'}</h3><div class="mmk-related">${related.map(relatedButton).join('')}</div></section>` : ''}
-        <section class="mmk-section"><h3>Related configuration guides</h3><div class="mmk-related">${guideIds.map(guideButton).join('')}</div></section>
-        <section class="mmk-section"><h3>References</h3><ul class="mmk-sources">${sources.map(reference).join('')}</ul></section>
+        ${guideIds.length ? `<section class="mmk-section"><h3>Related configuration guides</h3><div class="mmk-related">${guideIds.map(guideButton).join('')}</div></section>` : ''}
+        ${sources.length ? `<section class="mmk-section"><h3>References</h3><ul class="mmk-sources">${sources.map(reference).join('')}</ul></section>` : ''}
       </article>`;
     }
 
@@ -298,7 +520,20 @@
     const temporarilyPaused = () =>
       document.hidden ||
       document.body.matches('.hub-private, .hub-present, .hub-motion-paused, .rest-room-open');
-    const open = () => a.active() && playback && getReader()?.dataset.saptEntry === playback.id;
+    const open = () =>
+      playback &&
+      (playback.process ? a.processActive?.() : a.active()) &&
+      getReader()?.dataset.saptEntry === playback.id;
+    function paintAudio() {
+      if (!open() || !$('saptAudioStatus')) return;
+      const status = audio.status();
+      const button = $('saptPlayer').querySelector('[data-sapt="music"]');
+      button.textContent = status.track || status.starting ? 'Stop music' : 'Play music';
+      button.setAttribute('aria-pressed', String(!!status.track || !!status.starting));
+      $('saptAudioStatus').textContent = status.error || (status.starting ? 'Starting music…' : '');
+      audio.volume(volume);
+      audio.pause(temporarilyPaused() || playback.paused);
+    }
     function stop() {
       root.clearTimeout(timer);
       timer = undefined;
@@ -311,6 +546,7 @@
       const control = $('saptPlayer').querySelector('[data-sapt="play"]');
       control.disabled = !allowsMotion();
       control.textContent = control.disabled ? 'Motion off' : playback.paused ? 'Play' : 'Pause';
+      paintAudio();
       if (playing)
         timer = root.setTimeout(
           () => {
@@ -318,7 +554,7 @@
             if (open() && allowsMotion() && !temporarilyPaused()) go(playback.step + 1);
             else schedule();
           },
-          playback.step % 2 ? 5200 : 3000
+          Math.round((playback.step % 2 ? 5200 : 3000) / speed)
         );
     }
     function go(step) {
@@ -334,6 +570,8 @@
         active?.removeAttribute('aria-current');
         next.setAttribute('aria-current', 'step');
       }
+      $('saptStepStrip')?.querySelector('[aria-current]')?.removeAttribute('aria-current');
+      $('saptStepStrip')?.children[position]?.setAttribute('aria-current', 'step');
       const isTrigger = playback.step % 2 === 0;
       $('saptPlayer').dataset.phase = isTrigger ? 'trigger' : 'posting';
       const stage = postings[position];
@@ -347,21 +585,30 @@
       $('saptPosition').textContent = 'Step ' + (position + 1) + ' of ' + postings.length;
       schedule();
     }
-    function show(entry, scenario = currentScenario()) {
+    function show(entry, scenario = currentScenario(), process = false) {
       stop();
+      audio?.stop();
+      audio?.clearError();
       const id = entry?.id ?? 'scenario/' + scenario.id;
       const demo = scenario?.demo ?? entry.demo;
       const title = entry ? displayCode(entry) + ' · ' + entry.title : scenarioLabel(scenario);
-      playback = { id, demo, step: 0, paused: false };
-      a.openModal(title, details({ entry, scenario, demo, id }));
+      playback = { id, demo, step: 0, paused: false, scenario, process };
+      a.openModal(title, details({ entry, scenario, demo, id, process }));
       $('modalBody').scrollTop = 0;
       $('saptExampleTitle').focus({ preventScroll: true });
       go(allowsMotion() ? 0 : 1);
     }
     function sync() {
-      if (!a.active() && getReader()) a.closeModal();
+      const ownerId = a.owner();
+      if (identity !== ownerId) {
+        identity = ownerId;
+        refreshCatalog();
+        audio?.stop();
+      }
+      if ((!a.active() && editReader()) || (getReader() && !open())) a.closeModal();
       if (!open()) {
         stop();
+        if (playback) audio?.stop();
         playback = null;
       } else if (timer === undefined || !allowsMotion() || temporarilyPaused()) schedule();
     }
@@ -371,8 +618,22 @@
         query = event.target.value;
         updateResults();
       }
+      if (open() && event.target.id === 'saptVolume') {
+        volume = +event.target.value;
+        audio?.volume(volume);
+      }
     });
     document.addEventListener('change', event => {
+      if (open() && event.target.id === 'saptSpeed') {
+        speed = Number(event.target.value);
+        if (![0.75, 1, 1.5, 2].includes(speed)) speed = 1;
+        schedule();
+      }
+      if (open() && event.target.id === 'saptTrack' && audio) {
+        track = event.target.value;
+        const status = audio.status();
+        if (status.track || status.starting) void audio.start(track, volume);
+      }
       if (
         a.active() &&
         ['saptKind', 'saptCategory', 'saptEdition', 'saptTransaction'].includes(event.target.id)
@@ -391,9 +652,15 @@
     });
     document.addEventListener('click', event => {
       const button = event.target.closest?.('[data-sapt]');
-      if (!button || !a.active()) return;
+      if (!button || (!a.active() && !open())) return;
       const { sapt: action, id } = button.dataset;
-      if (action === 'open' && byId.has(id)) show(byId.get(id));
+      if (action === 'open' && working(id)) {
+        if (playback?.process) show(working(id), playback.scenario, true);
+        else show(working(id));
+      }
+      if (action === 'add') edit(null);
+      if (action === 'edit' && working(id)) edit(working(id));
+      if (action === 'remove-edit' && editReader()) saveEdit(editReader(), true);
       if (action === 'scenario' && currentScenario()) show(null);
       if (action === 'guide' && byGuide.has(id)) a.openGuide(id, edition);
       if (action === 'reset') {
@@ -408,7 +675,17 @@
         $('saptQuery').focus();
       }
       if (!open()) return;
-      if (action === 'play') {
+      if (action === 'music' && audio) {
+        const status = audio.status();
+        if (status.track || status.starting) audio.stop();
+        else {
+          playback.paused = false;
+          schedule();
+          void audio.start(track, volume);
+        }
+      } else if (action === 'step' && playback.process) {
+        go(Number(id) * 2 + (allowsMotion() ? 0 : 1));
+      } else if (action === 'play') {
         playback.paused = !playback.paused;
         schedule();
       } else if (action === 'previous' || action === 'next' || action === 'restart') {
@@ -418,13 +695,31 @@
         );
       }
     });
+    document.addEventListener('submit', event => {
+      if (event.target !== editReader()) return;
+      event.preventDefault();
+      saveEdit(event.target);
+    });
+    root.addEventListener('storage', event => {
+      if (event.key !== storeKey()) return;
+      refreshCatalog();
+      if (a.active() && $('saptResults')) updateResults();
+    });
+    root.addEventListener('pagehide', () => audio?.stop());
     document.addEventListener('visibilitychange', sync);
     $('modal').addEventListener('close', sync);
     motion?.addEventListener('change', sync);
     return {
       render,
       sync,
+      openProcess(scenario) {
+        if (a.processActive?.()) show(null, scenario, true);
+      },
       reset() {
+        stop();
+        playback = null;
+        audio?.stop();
+        if (getReader() || editReader()) a.closeModal();
         query = kind = category = edition = transaction = '';
       },
     };

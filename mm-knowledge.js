@@ -155,6 +155,7 @@
       {
         ...a,
         active: () => mode === 'terms' && a.active() && mayRead(),
+        processActive: () => mode === 'mm-processes' && a.active() && mayRead(),
         openGuide(id, preferredEdition) {
           mode = 'reference';
           a.render();
@@ -163,6 +164,19 @@
       },
       { esc, option, badges, reference }
     );
+    const processes =
+      terms &&
+      root.WorkHubSapMmProcesses?.install(
+        {
+          active: () => mode === 'mm-processes' && a.active() && mayRead(),
+          open: terms.openProcess,
+          openModal: a.openModal,
+          closeModal: a.closeModal,
+          owner: a.owner,
+          can: a.can,
+        },
+        { esc, option }
+      );
 
     function sync() {
       const now = mayRead() ? JSON.stringify([a.owner(), a.generation()]) : '';
@@ -172,10 +186,12 @@
         mode = 'notes';
         query = edition = area = '';
         terms?.reset();
+        processes?.reset();
         screenFields?.reset();
       }
       if (!a.active() && document.querySelector('#modal[open] .mmk-reader')) a.closeModal();
       terms?.sync();
+      processes?.sync();
       english?.sync(now);
     }
 
@@ -187,6 +203,7 @@
         ['reference', 'MM Configuration'],
         ...(screenFields ? [['screen-fields', 'SAP MM Screen Fields']] : []),
         ...(terms ? [['terms', 'Transaction Keys & Account Modifiers']] : []),
+        ...(processes ? [['mm-processes', 'SAP MM Scenarios']] : []),
         ...(english ? [['english', 'Wordcraft']] : []),
       ]
         .map(
@@ -212,6 +229,7 @@
       if (!selected()) return '';
       if (mode === 'screen-fields') return switcher + screenFields.render();
       if (mode === 'terms') return switcher + terms.render();
+      if (mode === 'mm-processes') return switcher + processes.render();
       if (mode === 'english') return switcher + english.render();
       const results = search(query, edition, area);
       const library = `<div class="mmk-hero rv-library-head"><h2>SAP MM Configuration</h2></div>
@@ -275,6 +293,7 @@
             'reference',
             ...(screenFields ? ['screen-fields'] : []),
             ...(terms ? ['terms'] : []),
+            ...(processes ? ['mm-processes'] : []),
             ...(english ? ['english'] : []),
           ].includes(next) ||
           next === mode
@@ -346,6 +365,7 @@
         sync();
         if (mode === 'english') return selected() && !!$('ecWorkspace');
         if (mode === 'screen-fields') return selected() && !!$('mmfWorkspace');
+        if (mode === 'mm-processes') return selected() && !!$('mmprocResults');
         return selected() && !!$(mode === 'terms' ? 'saptResults' : 'mmkResults');
       },
     };
