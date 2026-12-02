@@ -99,19 +99,18 @@ body #view .rv-library-head h2 {
 .rv-library .nt-card:hover {
   transform: none;
 }
-.rv-library .nt-card-open {
+.rv-library .nt-card-content {
   margin: 0.3rem 0 0.55rem;
 }
-.rv-library .nt-card-open h3 {
+.rv-library .nt-card-title {
   margin: 0 0 0.3rem;
   font: 650 1.1rem/1.35 var(--hub-font, system-ui);
 }
-.rv-library :is(.nt-card-open p, .rv-knowledge-card > p, .kg-chapter > p) {
+.rv-library :is(.rv-knowledge-card > p, .kg-chapter > p) {
   color: var(--hub-muted);
   font-size: 0.875rem;
   line-height: 1.45;
 }
-.rv-library .nt-card-open p:empty,
 .rv-library .nt-card-tags:empty,
 .rv-knowledge-card .hub-tags:empty,
 .rv-body .hub-tags:empty {

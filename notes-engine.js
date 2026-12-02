@@ -156,7 +156,7 @@
       /[&<>"']/g,
       c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
     );
-  function inline(value, depth = 0) {
+  function inline(value, preview = false, depth = 0) {
     if (depth >= 6) return esc(value);
     const tokens =
       /\\([\\|*~=`\[\]])|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s<>]+)\)|\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|\*(.+?)\*|==(.+?)==|~~(.+?)~~/g;
@@ -167,6 +167,7 @@
       html += esc(value.slice(offset, hit.index));
       if (literal) html += esc(literal);
       else if (code) html += '<code>' + esc(code) + '</code>';
+      else if (url && preview) html += '<span class="nt-preview-link">' + esc(label) + '</span>';
       else if (url)
         html +=
           '<a href="' +
@@ -174,7 +175,7 @@
           '" target="_blank" rel="noopener noreferrer">' +
           esc(label) +
           '</a>';
-      else if (both) html += '<strong><em>' + inline(both, depth + 1) + '</em></strong>';
+      else if (both) html += '<strong><em>' + inline(both, preview, depth + 1) + '</em></strong>';
       else {
         const [tag, content] = bold
           ? ['strong', bold]
@@ -183,7 +184,7 @@
             : marked
               ? ['mark', marked]
               : ['del', struck];
-        html += '<' + tag + '>' + inline(content, depth + 1) + '</' + tag + '>';
+        html += '<' + tag + '>' + inline(content, preview, depth + 1) + '</' + tag + '>';
       }
       offset = hit.index + token.length;
     }
@@ -232,7 +233,7 @@
     }
     return null;
   }
-  function tableMarkup({ rows, divider }) {
+  function tableMarkup({ rows, divider }, format, preview) {
     const cell = (value, i, tag) => {
       const align = divider[i].endsWith(':')
         ? divider[i].startsWith(':')
@@ -247,14 +248,16 @@
         '"' +
         (tag === 'th' ? ' scope="col"' : '') +
         '>' +
-        inline(value) +
+        format(value) +
         '</' +
         tag +
         '>'
       );
     };
     return (
-      '<div class="nt-table-scroll" role="region" aria-label="Note table" tabindex="0"><table class="nt-table"><thead><tr>' +
+      '<div class="nt-table-scroll"' +
+      (preview ? '' : ' role="region" aria-label="Note table" tabindex="0"') +
+      '><table class="nt-table"><thead><tr>' +
       rows[0].map((value, i) => cell(value, i, 'th')).join('') +
       '</tr></thead><tbody>' +
       rows
@@ -264,13 +267,15 @@
       '</tbody></table></div>'
     );
   }
-  function markdown(body, { readOnly = false } = {}) {
-    const lines = String(body).split(/\r?\n/);
+  function markdown(body, { readOnly = false, preview = false } = {}) {
+    const source = String(body);
+    const lines = preview ? source.trim().split(/\r?\n/, 7) : source.split(/\r?\n/);
+    const format = value => inline(value, preview);
     const rendered = [];
     for (let index = 0; index < lines.length; index++) {
       const grid = table(lines, index);
       if (grid) {
-        rendered.push(tableMarkup(grid));
+        rendered.push(tableMarkup(grid, format, preview));
         index = grid.end - 1;
         continue;
       }
@@ -280,21 +285,21 @@
       const bullet = line.match(/^\s*[-*]\s+(.*)$/);
       if (heading) {
         const level = heading[1].length + 1;
-        rendered.push('<h' + level + '>' + inline(heading[2]) + '</h' + level + '>');
+        rendered.push('<h' + level + '>' + format(heading[2]) + '</h' + level + '>');
       } else if (check) {
         rendered.push(
           '<label class="nt-check"><input type="checkbox"' +
-            (readOnly ? ' disabled' : ' data-nt-check="' + index + '"') +
+            (readOnly || preview ? ' disabled' : ' data-nt-check="' + index + '"') +
             (check[1] !== ' ' ? ' checked' : '') +
             '><span>' +
-            inline(check[2]) +
+            format(check[2]) +
             '</span></label>'
         );
       } else if (bullet) {
-        rendered.push('<p class="nt-bullet">' + inline(bullet[1]) + '</p>');
+        rendered.push('<p class="nt-bullet">' + format(bullet[1]) + '</p>');
       } else {
         rendered.push(
-          line.trim() ? '<p>' + inline(line) + '</p>' : '<div class="nt-line-gap"></div>'
+          line.trim() ? '<p>' + format(line) + '</p>' : '<div class="nt-line-gap"></div>'
         );
       }
     }

@@ -190,20 +190,19 @@
                   'nt-icon-button'
                 )
               : icon('trash')) +
-            '</div><button type="button" class="nt-card-open" data-nt="open" data-id="' +
+            '</div><div class="nt-card-content"><h3 class="nt-card-title hub-sensitive"><button type="button" class="nt-card-open" data-nt="open" data-id="' +
             esc(n.id) +
             '" aria-label="Read note: ' +
             esc(n.title) +
-            '"><h3 class="hub-sensitive">' +
+            '">' +
             esc(n.title) +
-            '</h3><p class="hub-sensitive">' +
-            esc(
-              n.body
-                .replace(/[#*`\[\]]/g, '')
-                .trim()
-                .slice(0, 160)
-            ) +
-            '</p></button><div class="nt-card-tags hub-sensitive">' +
+            '</button></h3>' +
+            (n.body.trim()
+              ? '<div class="nt-card-preview hub-sensitive">' +
+                E.markdown(n.body, { preview: true }) +
+                '</div>'
+              : '') +
+            '</div><div class="nt-card-tags hub-sensitive">' +
             n.tags
               .split(',')
               .map(t => t.trim())

@@ -202,14 +202,18 @@
   background: var(--nt-soft);
   transform: rotate(-12deg);
 }
+.nt-card-content {
+  position: relative;
+  margin: 15px 0 12px;
+}
 .nt-card-open {
   display: block;
   width: 100%;
   padding: 0;
   border: 0;
   border-radius: 4px;
-  margin: 15px 0 12px;
   background: transparent;
+  font: inherit;
   color: var(--nt-ink);
   text-align: left;
 }
@@ -217,7 +221,12 @@
   background: transparent;
   color: var(--nt-ink);
 }
-.nt-card h3 {
+.nt-card-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.nt-card-title {
   margin: 0 0 10px;
   font-family: Georgia, serif;
   font-size: 23px;
@@ -226,17 +235,30 @@
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.nt-card-open p {
-  font-size: 12px;
-  line-height: 1.8;
-  font-weight: 400;
-  margin: 0;
-  color: var(--nt-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+.nt-card-preview {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  max-block-size: 7lh;
   overflow: hidden;
   overflow-wrap: anywhere;
+  color: var(--nt-muted);
+}
+.nt-card-preview :is(h2, h3, h4) {
+  font: 700 1em/1.4 var(--hub-font, system-ui);
+  color: var(--nt-ink);
+}
+.nt-card-preview :is(h2, h3, h4, p, .nt-check, .nt-table-scroll) {
+  margin: 0 0 0.25rem;
+}
+.nt-card-preview .nt-line-gap {
+  height: 0.45em;
+}
+.nt-card-preview .nt-table-scroll {
+  overflow: hidden;
+}
+.nt-card-preview .nt-preview-link {
+  color: var(--hub-link);
+  text-decoration: underline;
 }
 .nt-card-tags {
   display: flex;
@@ -448,7 +470,7 @@
 .nt-format-bar #ntPreviewButton {
   border: 1px solid var(--nt-line);
 }
-:is(.nt-format-bar, .nt-preview, .rv-note-content) mark {
+:is(.nt-format-bar, .nt-preview, .rv-note-content, .nt-card-preview) mark {
   color: #261d07;
   background: #ffe28b;
   padding: 0 0.15em;
@@ -638,7 +660,7 @@
   color: var(--hub-link);
   text-decoration: underline;
 }
-.nt-preview code {
+:is(.nt-preview, .nt-card-preview) code {
   font-size: 0.9em;
   padding: 2px 5px;
   background: var(--nt-soft);

@@ -69,3 +69,32 @@ test('Notes formatting shortcuts and editable tables persist as safe Markdown', 
   assert.equal(x.d.querySelector('tbody img'), null);
   assert.equal(x.d.querySelector('#view input').disabled, true);
 });
+
+test('Notes list uses safe formatted previews for existing notes and still opens the full note', t => {
+  const x = setup(t, { ui: true });
+  const body = [
+    '==**BSX**== and *GBB*',
+    '- [x] Review `OBYC`',
+    '[Guide](https://example.test/) <img src=x onerror=alert(1)>',
+    '| Key | Meaning |',
+    '| --- | --- |',
+    '| **BSX** | Inventory posting |',
+    '',
+    'Full note only',
+  ].join('\n');
+  x.E.put(x.state(), { ...x.E.create(), title: 'Inventory accounts', body });
+  x.render();
+  const card = x.d.querySelector('.nt-card');
+  const preview = card.querySelector('.nt-card-preview');
+  assert.equal(preview.querySelector('mark strong').textContent, 'BSX');
+  assert.equal(preview.querySelector('em').textContent, 'GBB');
+  assert.equal(preview.querySelector('code').textContent, 'OBYC');
+  assert.equal(preview.querySelector('input').disabled, true);
+  assert.equal(preview.querySelector('tbody strong').textContent, 'BSX');
+  assert.equal(preview.querySelector('.nt-preview-link').textContent, 'Guide');
+  assert.equal(preview.querySelector('img, a, [tabindex]'), null);
+  assert.doesNotMatch(preview.textContent, /==|Full note only/);
+  card.querySelector('[data-nt="open"]').click();
+  assert.equal(x.d.getElementById('ntBody').value, body);
+  assert.equal(x.writes(), 0);
+});
