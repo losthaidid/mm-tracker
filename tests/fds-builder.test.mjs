@@ -16,7 +16,7 @@ function setup(t) {
   t.after(() => dom.window.close());
   const w = dom.window;
   Object.assign(w, { Blob, setImmediate, clearImmediate });
-  for (const path of ['vendor/jszip.min.js', 'fds-engine.js', 'fds-builder.js']) w.eval(source(path));
+  for (const path of ['vendor/jszip.min.js', 'fds-engine.js', 'fds-clear.js', 'fds-builder.js']) w.eval(source(path));
   return { w, d: w.document, E: w.WorkHubFdsEngine };
 }
 async function template(w, { typedDefault = true } = {}) {
@@ -270,4 +270,105 @@ test('FDS sends a document to the Drive PDF renderer only after confirmation', a
   assert.equal(pdfResults[0].file.name, 'FDS.pdf');
   assert.equal(pdfResults[0].blob.type, 'application/pdf');
   assert.equal(d.querySelector('.fds-preview-dialog'), null);
+});
+
+test('FDS clears one field or a selection across sections and safely undoes the last clear', async t => {
+  const { w, d } = setup(t);
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const ui = w.WorkHubFdsBuilder.install({
+    owner: () => 'user-a', active: () => true, can: () => true,
+  });
+  d.getElementById('view').innerHTML = ui.render();
+  const bytes = await template(w);
+  const input = d.getElementById('fdsInput');
+  Object.defineProperty(input, 'files', { value: [{ name: 'Template.docx', size: bytes.byteLength, arrayBuffer: async () => bytes }] });
+  input.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await until(() => d.querySelector('#fdsRow'));
+  const open = () => d.querySelector('[data-fds="clear-content"]').click();
+  const apply = () => d.querySelector('[data-fdsc-apply]').click();
+  const rows = () => [...d.querySelectorAll('[data-fds-field]')].map(field => field.value);
+  function chooseItem(groupIndex, itemIndex) {
+    const details = d.querySelectorAll('[data-fdsc-groups] details')[groupIndex];
+    details.open = true;
+    details.dispatchEvent(new w.Event('toggle'));
+    details.querySelectorAll('[data-fdsc-item]')[itemIndex].click();
+  }
+  open();
+  assert.equal(d.querySelector('[data-fdsc-apply]').disabled, true);
+  chooseItem(1, 0);
+  apply();
+  assert.deepEqual(rows(), ['', 'Description']);
+  assert.ok(ui.hasDraft());
+  d.querySelector('[data-fds="undo-clear"]').click();
+  assert.deepEqual(rows(), ['Field', 'Description']);
+
+  open();
+  chooseItem(0, 0);
+  chooseItem(1, 0);
+  chooseItem(1, 1);
+  assert.equal(d.querySelector('[data-fdsc-count]').textContent, '3 selected');
+  apply();
+  assert.deepEqual(rows(), ['', '']);
+  const field = d.querySelector('[data-fds-field]');
+  field.value = 'New content';
+  field.dispatchEvent(new w.Event('input', { bubbles: true }));
+  d.querySelector('[data-fds="undo-clear"]').click();
+  assert.deepEqual(rows(), ['New content', 'Description']);
+  assert.equal(d.querySelector('[data-fds="undo-clear"]'), null);
+});
+
+test('FDS clearing all removes body values and unshared pixels while preserving rows, frames and header/footer parts', async t => {
+  const { w, d, E } = setup(t);
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const downloads = [];
+  const ui = w.WorkHubFdsBuilder.install({
+    owner: () => 'user-a', active: () => true, can: () => true,
+    download: bytes => downloads.push(bytes),
+  });
+  d.getElementById('view').innerHTML = ui.render();
+  const bytes = await template(w, { typedDefault: false });
+  const input = d.getElementById('fdsInput');
+  Object.defineProperty(input, 'files', { value: [{ name: 'Template.docx', size: bytes.byteLength, arrayBuffer: async () => bytes }] });
+  input.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await until(() => d.querySelector('#fdsRow'));
+
+  d.querySelector('[data-fds="clear-content"]').click();
+  d.querySelector('[data-fdsc-all]').click();
+  d.querySelector('[data-fdsc-apply]').click();
+  d.querySelector('[data-fds="download"]').click();
+  await until(() => downloads.length);
+  const original = await E.open(bytes);
+  const blank = await E.open(downloads[0]);
+  for (const name of ['pPr', 'rPr', 'tblPr', 'tblGrid', 'tcPr', 'sectPr', 'tr', 'tc']) {
+    if (['tr', 'tc'].includes(name))
+      assert.equal(structure(w, blank, name).length, structure(w, original, name).length, name);
+    else assert.deepEqual(structure(w, blank, name), structure(w, original, name), name);
+  }
+  assert.equal(blank.fields.size, original.fields.size);
+  assert.ok([...blank.fields.values()].every(field => field.value === ''));
+  assert.equal(blank.pictures[0].width, original.pictures[0].width);
+  assert.equal(blank.pictures[0].height, original.pictures[0].height);
+  assert.equal(blank.zip.file('word/media/sample.png'), null);
+  assert.doesNotMatch(blank.relationships, /rIdImage|sample\.png/);
+  assert.doesNotMatch(blank.typesSource, /sample\.png/);
+  assert.match(blank.typesSource, /fds-picture-1\.png/);
+  for (const path of ['word/header1.xml', 'word/footer1.xml', 'word/styles.xml'])
+    assert.equal(await blank.zip.file(path).async('string'), await original.zip.file(path).async('string'), path);
+  assert.equal(original.tables[0].rows[0].cells[0].fields[0].value, 'Field');
+});
+
+test('FDS keeps original media when a separate header still uses the cleared picture', async t => {
+  const { w, E } = setup(t);
+  const zip = await w.JSZip.loadAsync(await template(w));
+  const rels = `<Relationships xmlns="${REL}"><Relationship Id="logo" Type="${R}/image" Target="media/sample.png"/></Relationships>`;
+  zip.file('word/_rels/header1.xml.rels', rels);
+  const model = await E.open(await zip.generateAsync({ type: 'arraybuffer' }));
+  const changes = E.empty();
+  changes.images[model.pictures[0].id] = null;
+  const edited = await E.open(await E.generate(model, changes));
+  assert.ok(edited.zip.file('word/media/sample.png'));
+  assert.equal(await edited.zip.file('word/_rels/header1.xml.rels').async('string'), rels);
+  assert.notEqual(edited.pictures[0].path, model.pictures[0].path);
 });

@@ -17,6 +17,8 @@
   const MAX_IMAGE = 10 * 1024 * 1024;
   const MAX_TEXT = 40000;
   const MAX_ROWS = 200;
+  const EMPTY_PICTURE =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==';
   const JOIN = new Set(['r', 'hyperlink', 'smartTag', 'customXml', 'ins', 'moveTo']);
   const own = (value, ns, name) =>
     Array.from(value.children).filter(node => node.namespaceURI === ns && node.localName === name);
@@ -80,10 +82,10 @@
       );
     return parsed;
   }
-  function mediaPath(target) {
+  function mediaPath(target, source = MAIN) {
     try {
       if (!target || /[?#\\]/.test(target)) return '';
-      const url = new URL(target, 'https://template.invalid/word/document.xml');
+      const url = new URL(target, 'https://template.invalid/' + source);
       return url.hostname === 'template.invalid' ? decodeURIComponent(url.pathname.slice(1)) : '';
     } catch {
       return '';
@@ -230,7 +232,6 @@
       const id = 'p' + paragraphs++;
       pictureList(p, context);
       const groups = paragraphGroups(p, allowBlank);
-      if (!allowBlank && !textOf(p).trim()) return;
       groups.forEach((group, index) => {
         const field = {
           id: id + '.' + index,
@@ -432,6 +433,46 @@
       ? [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => b[i] === byte)
       : b[0] === 255 && b[1] === 216 && b[2] === 255;
   }
+  async function removeUnusedPictures(model, cleared) {
+    if (!cleared.size) return;
+    const inUse = new Set();
+    for (const element of model.xml.getElementsByTagName('*'))
+      for (const attr of element.attributes) if (cleared.has(attr.value)) inUse.add(attr.value);
+
+    const unused = new Set();
+    for (const [id, path] of cleared) {
+      if (inUse.has(id)) continue;
+      model.relEntries.get(id)?.remove();
+      model.relEntries.delete(id);
+      unused.add(path);
+    }
+    if (!unused.size) return;
+    function keepLinked(relationships, source) {
+      for (const relation of own(relationships.documentElement, REL, 'Relationship')) {
+        if (relation.getAttribute('TargetMode') !== 'External')
+          unused.delete(mediaPath(relation.getAttribute('Target'), source));
+      }
+    }
+    keepLinked(model.rels, MAIN);
+    for (const part of model.zip.file(/(^|\/)_rels\/[^/]*\.rels$/)) {
+      if (part.name === RELS || !unused.size) continue;
+      try {
+        const other = parse(await part.async('string'), REL, 'Relationships');
+        const source = part.name.replace(/(^|\/)_rels\/([^/]*)\.rels$/, '$1$2');
+        keepLinked(other, source);
+      } catch {
+        // Retain media whenever a separate part's relationships cannot be checked.
+        return;
+      }
+    }
+    for (const path of unused) model.zip.remove(path);
+    for (const override of own(model.types.documentElement, CT, 'Override')) {
+      if (!unused.has(mediaPath(override.getAttribute('PartName'), ''))) continue;
+      override.remove();
+      model.typesChanged = true;
+    }
+  }
+
   async function setImages(model, changes) {
     let serial = 1;
     const types = model.types.documentElement;
@@ -442,22 +483,27 @@
       )
     );
     const byId = new Map(model.pictures.map(p => [p.id, p]));
+    const cleared = new Map();
     for (const [key, value] of Object.entries(changes.images)) {
       const picture = byId.get(key);
+      const isBlank = value === null;
       if (
         !picture ||
-        !value ||
-        value.size > MAX_IMAGE ||
-        value.type !== rasterMime(picture.extension)
+        (!isBlank &&
+          (!value || value.size > MAX_IMAGE || value.type !== rasterMime(picture.extension)))
       )
         throw Error('The replacement picture no longer matches its Word slot.');
-      const bytes = await value.arrayBuffer();
-      if (!checkedPixels(bytes, picture.extension))
-        throw Error('The replacement picture is unreadable.');
+      const extension = isBlank ? 'png' : picture.extension;
+      const mime = rasterMime(extension);
+      const bytes = isBlank
+        ? Uint8Array.from(root.atob(EMPTY_PICTURE), char => char.charCodeAt(0)).buffer
+        : await value.arrayBuffer();
+      if (!checkedPixels(bytes, extension)) throw Error('The replacement picture is unreadable.');
+      if (isBlank) cleared.set(picture.blip.getAttributeNS(R, 'embed'), picture.path);
       let id, name, path;
       do {
         id = 'rIdFds' + serial;
-        name = 'fds-picture-' + serial++ + '.' + picture.extension;
+        name = 'fds-picture-' + serial++ + '.' + extension;
         path = 'word/media/' + name;
       } while (model.relEntries.has(id) || model.zip.file(path));
       const entry = model.rels.createElementNS(REL, 'Relationship');
@@ -469,14 +515,15 @@
       const qualified = picture.blip.getAttributeNodeNS(R, 'embed').name;
       picture.blip.setAttributeNS(R, qualified, id);
       model.zip.file(path, new Uint8Array(bytes));
-      if (!defaults.has(picture.extension + ':' + value.type)) {
+      if (!defaults.has(extension + ':' + mime)) {
         const override = model.types.createElementNS(CT, 'Override');
         override.setAttribute('PartName', '/' + path);
-        override.setAttribute('ContentType', value.type);
+        override.setAttribute('ContentType', mime);
         types.appendChild(override);
         model.typesChanged = true;
       }
     }
+    await removeUnusedPictures(model, cleared);
   }
 
   async function generate(template, changes) {

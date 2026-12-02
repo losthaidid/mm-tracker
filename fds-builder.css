@@ -121,3 +121,52 @@
 .fds-preview-dialog [data-fdsp-status]:empty {
   display: none;
 }
+
+.fds-clear-dialog {
+  width: min(44rem, calc(100vw - 1rem));
+  height: auto;
+  max-height: min(90dvh, 48rem);
+}
+.fds-clear-dialog .fp-header h2 {
+  margin: 0;
+}
+.fds-clear-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+  display: grid;
+  gap: 0.85rem;
+}
+.fds-clear-body label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  padding: 0.45rem 0;
+  font-weight: 500;
+}
+.fds-clear-body input[type='checkbox'] {
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin: 0.22rem 0 0;
+  padding: 0;
+  min-height: 0;
+}
+.fds-clear-body small {
+  color: var(--hub-muted);
+  grid-column: 2;
+  overflow-wrap: anywhere;
+}
+.fds-clear-group {
+  border-block-start: 1px solid var(--hub-border, var(--line));
+  padding: 0.45rem 0;
+}
+.fds-clear-group details {
+  margin-inline-start: 1.5rem;
+}
+.fds-clear-group summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 0.25rem 0;
+}

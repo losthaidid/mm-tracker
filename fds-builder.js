@@ -132,6 +132,11 @@
       previewToken = 0;
     let listStarted = false,
       dirty = false;
+    let lastClear = [];
+    const content = root.WorkHubFdsClear;
+    const clearPicker = content?.create(
+      () => canPreview() && a.active() && owner === a.owner() && !!template && !busy
+    );
 
     function releasePicture() {
       previewToken++;
@@ -156,8 +161,12 @@
     }
     function sync() {
       preview?.sync();
-      const previewButton = host()?.querySelector('[data-fds="preview"]');
-      if (previewButton) previewButton.disabled = busy || !canPreview();
+      clearPicker?.sync();
+      const disabled = busy || !canPreview();
+      for (const control of host()?.querySelectorAll(
+        '[data-fds="preview"], [data-fds="clear-content"], [data-fds="undo-clear"]'
+      ) || [])
+        control.disabled = disabled;
       const current = canRun() ? a.owner() : '';
       if (current !== owner) {
         releasePicture();
@@ -167,6 +176,7 @@
         template = selectedPicture = null;
         saved = [];
         changes = E.empty();
+        lastClear = [];
         sourceName =
           outputName =
           draftId =
@@ -241,16 +251,16 @@
         )
       );
     };
+    function fieldValue(field, addedId = '') {
+      const key = addedId ? E.addedField(addedId, field) : field.id;
+      return changes.values[key] ?? (addedId ? '' : field.value);
+    }
     function textFields(fields, addedId = '') {
       if (!fields.length) return '<p class="fds-help">No editable text here.</p>';
       return fields
         .map((field, i) => {
           const key = addedId ? E.addedField(addedId, field) : field.id;
-          const value = Object.hasOwn(changes.values, key)
-            ? changes.values[key]
-            : addedId
-              ? ''
-              : field.value;
+          const value = fieldValue(field, addedId);
           const part =
             field.parts > 1 ? ' · format ' + (field.index + 1) + ' of ' + field.parts : '';
           return (
@@ -275,8 +285,12 @@
         .flatMap(row => {
           const caption = label(
             row.cells
-              .filter(cell => cell.text)
-              .map(cell => cell.text)
+              .map(cell =>
+                cell.fields.length
+                  ? cell.fields.map(field => fieldValue(field)).join(' ')
+                  : cell.text
+              )
+              .filter(Boolean)
               .join(' · ')
           );
           const name = 'Row ' + (row.index + 1) + (caption ? ' · ' + caption : '');
@@ -363,8 +377,14 @@
         '<label>Replacement picture<input type="file" id="fdsPicture" accept="image/png,image/jpeg,.png,.jpg,.jpeg"' +
         (busy ? ' disabled' : '') +
         '></label>' +
-        (changes.images[picture.id] ? button('reset-picture', 'Use original picture') : '') +
-        '<p data-fds-image-note class="fds-help" role="status"></p></div></div>'
+        (Object.hasOwn(changes.images, picture.id)
+          ? button('reset-picture', 'Use original picture')
+          : '') +
+        '<p data-fds-image-note class="fds-help" role="status">' +
+        (changes.images[picture.id] === null
+          ? 'Picture cleared. The frame stays in the document.'
+          : '') +
+        '</p></div></div>'
       );
     }
     function editor() {
@@ -433,6 +453,16 @@
                 '"></label><div class="actions">' +
                 button('save-template', 'Save template', busy ? 'disabled' : '') +
                 button('save-draft', 'Save draft', busy ? 'disabled' : '') +
+                (clearPicker
+                  ? button(
+                      'clear-content',
+                      'Clear content',
+                      busy || !canPreview() ? 'disabled' : ''
+                    )
+                  : '') +
+                (lastClear.length
+                  ? button('undo-clear', 'Undo last clear', busy || !canPreview() ? 'disabled' : '')
+                  : '') +
                 (preview
                   ? button('preview', 'Preview Document', busy || !canPreview() ? 'disabled' : '')
                   : '') +
@@ -480,6 +510,7 @@
       if (!node || !picture || !template || !a.active()) return;
       const current = previewToken;
       const source = changes.images[picture.id];
+      if (source === null) return;
       Promise.resolve(source || E.originalImage(template, picture))
         .then(blob => {
           if (!node.isConnected || current !== previewToken || !canRun()) return;
@@ -498,6 +529,7 @@
       sourceName = name;
       outputName = snapshot?.outputName || name.replace(/\.docx$/i, '');
       changes = snapshot?.changes || E.empty();
+      lastClear = [];
       draftId = snapshot ? key : '';
       sourceTemplateId = snapshot ? snapshot.sourceTemplateId || '' : key;
       target = next.tables[0]?.id || next.sections[0]?.id || next.pictures[0]?.id || '';
@@ -678,6 +710,35 @@
         return;
       }
       if (!template) return;
+      if (op === 'clear-content') {
+        if (!canPreview()) return;
+        clearPicker?.open(
+          content.groups(template, changes),
+          items => {
+            lastClear = content.clear(changes, items);
+            markChanged();
+            show('Cleared ' + items.length + (items.length === 1 ? ' item.' : ' items.'));
+            paint();
+            host()?.querySelector('[data-fds="undo-clear"]')?.focus();
+          },
+          el
+        );
+        return;
+      }
+      if (op === 'undo-clear') {
+        if (!canPreview()) return;
+        const restored = content.undo(changes, lastClear);
+        lastClear = [];
+        if (restored) markChanged();
+        show(
+          restored
+            ? 'Restored ' + restored + (restored === 1 ? ' item.' : ' items.')
+            : 'The cleared items have since been changed.'
+        );
+        paint();
+        host()?.querySelector('[data-fds="clear-content"]')?.focus();
+        return;
+      }
       if (op === 'preview') {
         const source = template;
         const draft = {
