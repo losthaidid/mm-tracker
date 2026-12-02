@@ -187,7 +187,7 @@
         ['reference', 'MM Configuration'],
         ...(screenFields ? [['screen-fields', 'SAP MM Screen Fields']] : []),
         ...(terms ? [['terms', 'Transaction Keys & Account Modifiers']] : []),
-        ...(english ? [['english', 'English Coach']] : []),
+        ...(english ? [['english', 'Wordcraft']] : []),
       ]
         .map(
           ([id, title]) =>

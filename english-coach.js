@@ -1,4 +1,4 @@
-/* English Coach inside Knowledge. Drafts and practice progress stay in this browser. */
+/* Wordcraft inside Knowledge. Drafts and practice progress stay in this browser. */
 (function (root) {
   'use strict';
 
@@ -122,8 +122,8 @@
     }
     function render() {
       return `<section class="panel ec-workspace" id="ecWorkspace" data-access-feature="knowledge">
-        <header class="panel-top ec-header"><div><h2>English Coach</h2><p class="muted">Practise English with the emails and Teams replies you write at work.</p></div></header>
-        <div class="ec-content"><div class="mmk-tabs ec-tabs" role="group" aria-label="English Coach sections">${[
+        <header class="panel-top ec-header"><div><h2>Wordcraft</h2><p class="muted">Practise English with the emails and Teams replies you write at work.</p></div></header>
+        <div class="ec-content"><div class="mmk-tabs ec-tabs" role="group" aria-label="Wordcraft sections">${[
           ['draft', 'Write a draft'],
           ...(grammar ? [['grammar', 'Grammar Library']] : []),
           ['practice', 'Practice'],

@@ -2942,7 +2942,7 @@ test('Grammar Library opens from live feedback, preserves a draft and saves less
 });
 
 
-test('English Coach opens from Knowledge and keeps draft, practice and vocabulary private to the browser account', async t => {
+test('Wordcraft opens from Knowledge and keeps draft, practice and vocabulary private to the browser account', async t => {
   const ctx = await app(t);
   const { api, document, window, db } = ctx;
   const click = selector => {
@@ -2951,7 +2951,10 @@ test('English Coach opens from Knowledge and keeps draft, practice and vocabular
     button.click();
   };
   api.showTab('knowledge');
+  assert.equal(document.querySelector('[data-mmk="tab"][data-mode="english"]').textContent,'Wordcraft');
   click('[data-mmk="tab"][data-mode="english"]');
+  assert.equal(document.querySelector('#ecWorkspace h2').textContent,'Wordcraft');
+  assert.equal(document.querySelector('#ecWorkspace .ec-tabs').getAttribute('aria-label'),'Wordcraft sections');
   const draft = document.getElementById('ecEditor');
   assert.ok(draft);
   const writes = db.calls.length;
