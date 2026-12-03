@@ -7,6 +7,18 @@
   const { editions, guides } = root.WorkHubMmKnowledgeData;
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   const byGuide = new Map(guides.map(guide => [guide.id, guide]));
+  const exampleTcodes = new WeakMap();
+  for (const scenario of scenarios) {
+    const mapped = root.WorkHubSapMmProcesses?.byId.get(scenario.id);
+    if (!mapped) continue;
+    scenario.demo.postings.forEach((step, index) => {
+      const codes = mapped.demo.postings[index]?.tcodes;
+      if (!codes) return;
+      const previous = exampleTcodes.get(step);
+      if (previous === undefined) exampleTcodes.set(step, codes);
+      else if (previous?.join(' ') !== codes.join(' ')) exampleTcodes.set(step, null);
+    });
+  }
   const kindLabels = { key: 'Transaction/Event Keys', modifier: 'Account Modifiers' };
   const kinds = { key: 'Transaction/event key', modifier: 'Account modifier' };
   const inEdition = (entry, edition) =>
@@ -397,7 +409,7 @@
       $('saptResults').innerHTML = cards(results);
     }
 
-    function ledger(entry, data) {
+    function ledger(entry, data, showFiCode) {
       if (data.outcome)
         return `<div class="sapt-lookup"><span>Document result</span><strong>${esc(data.outcome)}</strong></div>`;
       if (data.lookup) {
@@ -416,10 +428,20 @@
         .filter(Boolean)
         .map(value => `<span>${esc(value)}</span>`)
         .join('');
-      return `<div class="sapt-journal"><div class="sapt-journal-head"><strong>FI accounting document</strong>${context}</div><div class="sapt-ledger">${column('Debit', data.debit)}${column('Credit', data.credit)}</div><p class="sapt-totals">Debit ${currency.format(sum(data.debit))} · Credit ${currency.format(sum(data.credit))}</p></div>`;
+      return `<div class="sapt-journal"><div class="sapt-journal-head"><strong>FI accounting document</strong>${context}</div><div class="sapt-ledger">${column('Debit', data.debit)}${column('Credit', data.credit)}</div><p class="sapt-totals">Debit ${currency.format(sum(data.debit))} · Credit ${currency.format(sum(data.credit))}${showFiCode ? ' · Display FI in SAP with <code>FB03</code>' : ''}</p></div>`;
     }
-    function scene(entry, data) {
-      return `<li class="sapt-scene"><div class="sapt-trigger"><h4>${esc(data.title)}</h4><p>${esc(data.effect)}</p></div><div class="sapt-signal" aria-hidden="true"><i></i></div>${ledger(entry, data)}</li>`;
+    function scene(entry, data, showGuiCodes, standalone) {
+      const tcodes = standalone ? exampleTcodes.get(data) : data.tcodes;
+      const codes =
+        showGuiCodes && tcodes?.length
+          ? `<div class="sapt-tcodes"><span>SAP GUI</span>${tcodes
+              .map(code => {
+                const meaning = root.WorkHubSapMmTcodes.label(code);
+                return `<code${meaning ? ` title="${esc(meaning)}"` : ''}>${esc(code)}</code>`;
+              })
+              .join('')}</div>`
+          : '';
+      return `<li class="sapt-scene"><div class="sapt-trigger"><h4>${esc(data.title)}</h4>${codes}<p>${esc(data.effect)}</p></div><div class="sapt-signal" aria-hidden="true"><i></i></div>${ledger(entry, data, showGuiCodes)}</li>`;
     }
     function routes(entry) {
       if (entry.historical)
@@ -456,6 +478,7 @@
       return result;
     }
     function details({ entry, scenario, demo, id, process }) {
+      const showGuiCodes = process || edition !== 'cloud';
       const navigation = demo.postings.length > 1 ? 'step' : 'phase';
       const matches =
         scenario && new Set([...catalog.values()].filter(item => matchesScenario(item, scenario)));
@@ -499,7 +522,7 @@
             }
             ${process ? `<div id="saptStepStrip" class="sapt-step-strip" role="group" aria-label="Process steps">${demo.postings.map((data, index) => `<button class="small" type="button" data-sapt="step" data-id="${index}">${esc(data.title)}</button>`).join('')}</div>` : ''}
             <div class="sapt-phase" role="status"><span id="saptPhase"></span><span id="saptPosition"></span></div>
-            <ol id="saptScenes" class="sapt-scenes" role="list" aria-label="Example steps">${demo.postings.map(data => scene(entry, data)).join('')}</ol>
+            <ol id="saptScenes" class="sapt-scenes" role="list" aria-label="Example steps">${demo.postings.map(data => scene(entry, data, showGuiCodes, !scenario)).join('')}</ol>
           </div>
         </section>
         ${

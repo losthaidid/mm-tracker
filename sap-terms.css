@@ -209,6 +209,24 @@ body #view .sapt-hero p {
   font-size: 15px;
   overflow-wrap: anywhere;
 }
+.sapt-tcodes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 7px 0;
+  font-size: 12px;
+}
+.sapt-tcodes span {
+  color: var(--hub-muted);
+}
+.sapt-tcodes code {
+  padding: 2px 5px;
+  border: 1px solid var(--hub-border);
+  border-radius: 4px;
+  background: var(--hub-surface-soft);
+  overflow-wrap: anywhere;
+}
 .sapt-player[data-phase='trigger'] .sapt-scene[aria-current='step'] .sapt-trigger {
   border-color: var(--sapt-active);
   box-shadow: inset 3px 0 var(--sapt-active);

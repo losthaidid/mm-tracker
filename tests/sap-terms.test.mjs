@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 
 const context = createContext({});
-for (const file of ['mm-configuration-data.js', 'mm-configuration-engine.js', 'mm-knowledge-data.js', 'sap-terms-data.js', 'sap-transaction-scenarios.js', 'sap-mm-processes.js', 'sap-terms.js']) {
+for (const file of ['mm-configuration-data.js', 'mm-configuration-engine.js', 'mm-knowledge-data.js', 'sap-terms-data.js', 'sap-transaction-scenarios.js', 'sap-mm-tcodes.js', 'sap-mm-processes.js', 'sap-terms.js']) {
   runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context);
 }
 const { entries, refs } = context.WorkHubSapTermsData;
@@ -32,6 +32,23 @@ test('SAP MM process library includes the posting catalog and balanced journal e
   const loss = byId.get('pid-loss').demo.postings.at(-1);
   assert.equal(loss.debit[0].code, 'GBB/INV');
   assert.equal(loss.credit[0].code, 'BSX');
+});
+
+test('SAP GUI T-codes follow the walkthrough step and distinguish physical inventory, delivery and invoice reversals', () => {
+  const { scenarios, byId } = context.WorkHubSapMmProcesses;
+  const codes = id => Array.from(byId.get(id).demo.postings, step => Array.from(step.tcodes || []).join(' '));
+  assert.deepEqual(codes('standard-po'), ['ME21N', 'OBYC', 'MIGO', 'MIRO']);
+  assert.deepEqual(codes('rfq-flow'), ['ME41', 'ME47', 'ME49', 'ME21N']);
+  assert.deepEqual(codes('pid-loss'), ['MI01', 'MI04', 'MI11', 'MI07']);
+  assert.deepEqual(codes('adjustment-out'), ['MI07']);
+  assert.deepEqual(codes('quality-flow'), ['ME21N', 'MIGO', 'QA11', 'QA11', 'MIRO']);
+  assert.deepEqual(codes('intercompany-po'), ['ME21N', 'VL10B', 'VL02N', 'MIGO', 'VF01', 'MIRO']);
+  assert.deepEqual(codes('reverse-644'), ['VL09']);
+  assert.deepEqual(codes('reverse-552'), ['MIGO']);
+  assert.deepEqual(codes('cancel-invoice'), ['MR8M']);
+  assert.deepEqual(codes('lean-service'), ['', '', 'MIRO']);
+  for (const scenario of scenarios.filter(item => item.process))
+    assert.ok(scenario.demo.postings.every(step => step.tcodes?.length), scenario.id);
 });
 
 test('SAP Terms cover the IMG transaction list and standard groupings with complete examples', () => {

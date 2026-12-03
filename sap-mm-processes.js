@@ -144,7 +144,7 @@
       doc(
         'Supplier master or business partner',
         'Extend the supplier',
-        'Maintain purchasing data for the organization and accounting data for the company code.'
+        'Maintain purchasing and company code data. Use XK01 or XK02 in ECC, or BP in S/4HANA.'
       ),
       doc(
         'Purchasing info record',
@@ -977,7 +977,7 @@
     ['sto-intercompany', [2, billingStep]],
     ['third-party', [2, thirdPartyBill]],
   ]);
-  const scenarios = Object.freeze([
+  const modeledScenarios = [
     ...flows,
     ...posting.scenarios.map(item => {
       const replacement = billingExamples.get(item.id);
@@ -993,15 +993,19 @@
         ),
       };
     }),
-  ]);
+  ];
+  const scenarios = Object.freeze(
+    modeledScenarios.map(item => ({
+      ...item,
+      demo: { ...item.demo, postings: root.WorkHubSapMmTcodes.steps(item) },
+    }))
+  );
   const byId = new Map(scenarios.map(item => [item.id, item]));
   const aliases = {
-    receipt: 'migo gr',
-    issue: 'migo gi',
-    adjustment: 'migo inventory adjustment',
-    transfer: 'migo tp',
-    return: 'migo reversals',
-    invoice: 'miro invoice verification',
+    receipt: 'gr',
+    issue: 'gi',
+    adjustment: 'inventory adjustment',
+    transfer: 'tp',
     physical: 'pid stock count physical inventory',
   };
   function variant(source, saved) {
@@ -1019,6 +1023,18 @@
         title: text(changed.title, 120),
         effect: text(changed.effect, 1000),
       };
+      if (changed.tcodes !== undefined) {
+        const codes = changed.tcodes
+          .toUpperCase()
+          .split(/[\s,]+/)
+          .filter(Boolean);
+        if (
+          codes.length > 8 ||
+          codes.some(code => !/^(?:\/[A-Z0-9_]+\/)?[A-Z][A-Z0-9_-]{0,19}$/.test(code))
+        )
+          throw Error('Enter up to eight valid SAP transaction codes, separated by commas.');
+        result.tcodes = [...new Set(codes)];
+      }
       if (step.lookup) {
         result.lookup = {
           account: text(changed.lookup.account, 100),
@@ -1120,7 +1136,7 @@
         ${input('Scenario name', 'label', item.sourceId ? item.label : item.label.slice(0, 88) + ' · Variant', 100)}
         ${input('Movement codes (comma-separated)', 'movements', item.movements.join(', '), 90, false)}
         <label>Setup<textarea name="setup" maxlength="1000" rows="3" required>${esc(item.demo.setup)}</textarea></label>
-        ${item.demo.postings.map((step, i) => `<fieldset class="sapt-variant-step"><legend>Step ${i + 1}</legend>${input('Step title', i + '-title', step.title, 120)}<label>Explanation<textarea name="${i}-effect" maxlength="1000" rows="2" required>${esc(step.effect)}</textarea></label>${step.lookup ? `<div class="sapt-edit-grid">${input('Account selected', i + '-lookup-account', step.lookup.account, 100)}${input('Transaction key/modifier', i + '-lookup-code', step.lookup.code, 12)}</div>` : ''}${step.debit ? rows('debit', i, step.debit) + rows('credit', i, step.credit) : ''}</fieldset>`).join('')}
+        ${item.demo.postings.map((step, i) => `<fieldset class="sapt-variant-step"><legend>Step ${i + 1}</legend>${input('Step title', i + '-title', step.title, 120)}${input('SAP GUI T-codes (comma-separated)', i + '-tcodes', step.tcodes?.join(', '), 160, false)}<label>Explanation<textarea name="${i}-effect" maxlength="1000" rows="2" required>${esc(step.effect)}</textarea></label>${step.lookup ? `<div class="sapt-edit-grid">${input('Account selected', i + '-lookup-account', step.lookup.account, 100)}${input('Transaction key/modifier', i + '-lookup-code', step.lookup.code, 12)}</div>` : ''}${step.debit ? rows('debit', i, step.debit) + rows('credit', i, step.credit) : ''}</fieldset>`).join('')}
         <p class="muted">Variants are saved in this browser for this account.</p><p data-mmproc-status role="status"></p>
         <div class="actions"><button class="primary" type="submit">Save variant</button>${item.sourceId ? '<button type="button" data-mmproc-action="delete">Remove variant</button>' : ''}</div>
       </form>`
@@ -1144,7 +1160,11 @@
             setup: value('setup'),
             movements: value('movements'),
             steps: item.demo.postings.map((step, i) => {
-              const result = { title: value(i + '-title'), effect: value(i + '-effect') };
+              const result = {
+                title: value(i + '-title'),
+                effect: value(i + '-effect'),
+                tcodes: value(i + '-tcodes'),
+              };
               if (step.lookup)
                 result.lookup = {
                   account: value(i + '-lookup-account'),
@@ -1187,6 +1207,7 @@
           groupLabels[item.group],
           ...item.movements,
           ...item.codes,
+          ...item.demo.postings.flatMap(step => step.tcodes || []),
           item.demo.setup,
           aliases[item.group] || '',
         ]
@@ -1198,7 +1219,7 @@
     function cards() {
       const rows = results();
       if (!rows.length)
-        return '<p class="mmk-empty">No matching processes. Try a movement type, transaction key, or a shorter phrase.</p>';
+        return '<p class="mmk-empty">No matching processes. Try a T-code, movement type, or shorter phrase.</p>';
       return (
         '<div class="mmk-grid">' +
         rows
@@ -1273,7 +1294,7 @@
       },
       render() {
         reload();
-        return `<section class="mmk-workspace sapt-workspace" data-access-feature="knowledge"><header class="mmk-hero sapt-hero"><div><h2>SAP MM Scenarios</h2><p>Follow each process step and open its purchasing, material, and accounting documents.</p></div></header><div class="mmk-controls"><label>Search scenarios<input id="mmprocQuery" value="${esc(query)}" maxlength="200" placeholder="Try PID, intercompany return, 201, or MIRO" type="search"></label><label>Process area<select id="mmprocGroup">${option('', 'All process areas', group)}${Object.entries(
+        return `<section class="mmk-workspace sapt-workspace" data-access-feature="knowledge"><header class="mmk-hero sapt-hero"><div><h2>SAP MM Scenarios</h2><p>Follow each process step and open its purchasing, material, and accounting documents.</p></div></header><div class="mmk-controls"><label>Search scenarios<input id="mmprocQuery" value="${esc(query)}" maxlength="200" placeholder="Try MI07, 201, or intercompany return" type="search"></label><label>Process area<select id="mmprocGroup">${option('', 'All process areas', group)}${Object.entries(
           groupLabels
         )
           .map(([key, title]) => option(key, title, group))

@@ -6801,6 +6801,8 @@ test('SAP Terms: key lookup keeps every posting visible as the active step chang
   assert.equal(receipt.getAttribute('aria-current'), 'step');
   assert.match(receipt.querySelector('.sapt-ledger').textContent, /DebitInventoryBSX.+CreditGR\/IR clearingWRX/);
   assert.match(invoice.querySelector('.sapt-ledger').textContent, /DebitGR\/IR clearingWRX.+CreditVendor payable/);
+  assert.equal(receipt.querySelector('.sapt-tcodes code').textContent, 'MIGO');
+  assert.equal(invoice.querySelector('.sapt-tcodes code').textContent, 'MIRO');
   const pause = document.querySelector('[data-sapt="play"]');
   pause.click();
   assert.equal(pause.textContent, 'Play');
@@ -6888,12 +6890,15 @@ test('SAP MM Scenarios: PID shows its accounting document and supports speed, mu
   };
   api.showTab('knowledge');
   click('[data-mmk="tab"][data-mode="mm-processes"]');
-  event('#mmprocQuery', 'input', 'PID loss');
+  event('#mmprocQuery', 'input', 'PID MI11');
   click('[data-mmproc="pid-loss"]');
   assert.match(document.getElementById('saptPosition').textContent, /Step 1 of 4/);
+  assert.equal(document.querySelector('.sapt-scene[aria-current="step"] .sapt-tcodes code').textContent, 'MI01');
   assert.equal(sounds, 0);
   click('[data-sapt="step"][data-id="3"]');
   assert.match(document.querySelector('.sapt-scene[aria-current="step"]').textContent, /702.+FI accounting document.+GBB\/INV/);
+  assert.equal(document.querySelector('.sapt-scene[aria-current="step"] .sapt-tcodes code').textContent, 'MI07');
+  assert.match(document.querySelector('.sapt-scene[aria-current="step"] .sapt-totals').textContent, /FB03/);
   event('#saptSpeed', 'change', '2');
   assert.equal(document.getElementById('saptSpeed').value, '2');
   click('[data-sapt="music"]');
@@ -6905,6 +6910,7 @@ test('SAP MM Scenarios: PID shows its accounting document and supports speed, mu
   click('[data-mmproc-action="edit"][data-id="pid-loss"]');
   const form = document.getElementById('mmprocEdit');
   form.elements.namedItem('label').value = 'PID loss with our G/L';
+  form.elements.namedItem('3-tcodes').value = 'zmi07';
   form.elements.namedItem('3-debit-0-gl').value = '610999';
   form.elements.namedItem('3-credit-0-amount').value = '30';
   form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
@@ -6912,9 +6918,11 @@ test('SAP MM Scenarios: PID shows its accounting document and supports speed, mu
   form.elements.namedItem('3-debit-0-amount').value = '30';
   form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
   assert.equal(document.getElementById('modal').open, false);
+  event('#mmprocQuery', 'input', 'zmi07');
   click('[data-mmproc^="variant-"]');
   click('[data-sapt="step"][data-id="3"]');
   assert.match(document.querySelector('.sapt-scene[aria-current="step"]').textContent, /610999/);
+  assert.equal(document.querySelector('.sapt-scene[aria-current="step"] .sapt-tcodes code').textContent, 'ZMI07');
   api.cloud.generation++;
   api.cloud.user = { id: 'next-account' };
   api.showTab('knowledge');
