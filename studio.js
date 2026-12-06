@@ -412,6 +412,12 @@
       driveIdentity: a.driveIdentity,
       previewWordPdf: a.previewWordPdf,
     });
+    const drawBoard = root.WorkHubDrawBoard?.install({
+      owner: () => (a.cloud().ready && a.cloud().user?.id) || '',
+      active: () => viewTab === 'studio' && currentTool === 'draw-board',
+      client: () => a.cloud().client,
+      can: () => a.can('studio', 'run'),
+    });
     const sessionSplit = root.WorkHubSessionSplit?.install(a);
     const focusMinutesKey = 'mm-tracker.focus-minutes.v1',
       validFocusMinutes = n => Number.isInteger(n) && n >= 1 && n <= 1440;
@@ -2195,6 +2201,7 @@
         ...(calculator ? { calculator: 'Calculator' } : {}),
         ...(pdfContents ? { 'pdf-contents': 'PDF tools' } : {}),
         ...(fdsBuilder ? { fds: 'FDS Builder' } : {}),
+        ...(drawBoard ? { 'draw-board': 'Draw Board' } : {}),
         tcodes: 'SAP T-codes',
         tables: 'SAP Tables',
         focus: 'Focus room',
@@ -2225,7 +2232,7 @@
         )
         .join(
           ''
-        )}${iconCreator && a.can('studio.theme', 'edit') && a.can('workspace', 'edit') && !a.state().preferences.hiddenTabs.includes('studio.theme') ? '<button type="button" data-ic="open">Icon Creator</button>' : ''}</div>${currentTool === 'calculator' ? calculator.render() : currentTool === 'fds' ? fdsBuilder.render() : currentTool === 'pdf-contents' ? pdfContents.render() : currentTool === 'reader' ? reader?.render() || '' : currentTool === 'screenshots' ? batchC?.cards() || '' : currentTool === 'theme' ? themeStudio() : currentTool === 'tcodes' ? (purchasingGuide ? purchasingGuide.renderHome(() => tcodes?.render() || '') : tcodes?.render() || '') : currentTool === 'tables' ? sapTables?.render() || '' : currentTool === 'focus' ? `<section class="hub-card">${focusWidget()}${prefs().desk ? desk() : ''}</section>` : currentTool === 'journey' ? `<section class="hub-card">${journey()}</section>` : currentTool === 'scrapbook' ? scrapbook() : currentTool === 'wrap' ? dailySummary() : sessionsView()}</section>`;
+        )}${iconCreator && a.can('studio.theme', 'edit') && a.can('workspace', 'edit') && !a.state().preferences.hiddenTabs.includes('studio.theme') ? '<button type="button" data-ic="open">Icon Creator</button>' : ''}</div>${currentTool === 'calculator' ? calculator.render() : currentTool === 'fds' ? fdsBuilder.render() : currentTool === 'draw-board' ? drawBoard.render() : currentTool === 'pdf-contents' ? pdfContents.render() : currentTool === 'reader' ? reader?.render() || '' : currentTool === 'screenshots' ? batchC?.cards() || '' : currentTool === 'theme' ? themeStudio() : currentTool === 'tcodes' ? (purchasingGuide ? purchasingGuide.renderHome(() => tcodes?.render() || '') : tcodes?.render() || '') : currentTool === 'tables' ? sapTables?.render() || '' : currentTool === 'focus' ? `<section class="hub-card">${focusWidget()}${prefs().desk ? desk() : ''}</section>` : currentTool === 'journey' ? `<section class="hub-card">${journey()}</section>` : currentTool === 'scrapbook' ? scrapbook() : currentTool === 'wrap' ? dailySummary() : sessionsView()}</section>`;
     }
     function timerKey() {
       return a.cloud().user ? 'mm-tracker.timer.v1:' + a.cloud().user.id : null;
@@ -3234,6 +3241,7 @@
       pdfContents?.sync();
       fdsBuilder?.sync();
       fdsBuilder?.mount();
+      drawBoard?.sync();
       mmKnowledge?.sync();
       mmKnowledge?.mount();
       knowledgeGarden?.sync();
@@ -3747,6 +3755,7 @@
         document.body.classList.toggle('hub-private');
         summaryCards?.sync();
         fdsBuilder?.sync();
+        drawBoard?.sync();
         syncViewModes();
         return;
       }

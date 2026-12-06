@@ -9,7 +9,7 @@
     />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; worker-src 'self' blob:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; connect-src 'self' https://aaotojqkiewbhtnrlcur.supabase.co https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; worker-src 'self' blob:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; connect-src 'self' https://aaotojqkiewbhtnrlcur.supabase.co wss://aaotojqkiewbhtnrlcur.supabase.co https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'"
     />
     <title>Your workspace</title>
     <link
@@ -361,6 +361,7 @@
       <link rel="stylesheet" href="./website-dialogs.css?v=20261105-file-gallery-dialogs-1" />
       <link rel="stylesheet" href="./files-handover.css?v=20261106-handover-fiori-1" />
       <link rel="stylesheet" href="./studio-tools.css?v=20261129-2" />
+      <link rel="stylesheet" href="./draw-board.css?v=1" />
       <link rel="stylesheet" href="./fds-builder.css?v=20261202-clear-1" />
       <link rel="stylesheet" href="./calculator.css?v=20261129-3" />
       <link rel="stylesheet" href="./project-items.css?v=20261104-project-workspace-1" />
@@ -1329,12 +1330,16 @@
       <script src="./fds-preview.js?v=20261202-preview-1"></script>
       <script src="./fds-clear.js?v=20261202-clear-1"></script>
       <script src="./fds-builder.js?v=20261202-clear-1"></script>
-      <script src="./access-catalog.js?v=20261202-fds-1"></script>
+      <script src="./draw-board-engine.js?v=1"></script>
+      <script src="./draw-board-handwriting.js?v=1"></script>
+      <script src="./draw-board-sync.js?v=1"></script>
+      <script src="./draw-board.js?v=1"></script>
+      <script src="./access-catalog.js?v=20261206-draw-board-1"></script>
       <script src="./shortcut-access.js?v=20261130-companion-collections-1"></script>
       <script src="./access-control.js?v=20261116-task-stacks-trash-1"></script>
       <script src="./user-management.js?v=20261029-users-1"></script>
       <script src="./reading-view.js?v=20261129-wishlist-2"></script>
-      <script src="./studio.js?v=20261202-preview-1"></script>
+      <script src="./studio.js?v=20261206-draw-board-1"></script>
       <script src="./workshop-catalog.js?v=2"></script>
       <script src="./workshop-engine.js?v=2"></script>
       <script src="./workshop-ui.js?v=3"></script>

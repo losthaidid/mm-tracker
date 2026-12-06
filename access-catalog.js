@@ -133,7 +133,9 @@
   const byId = new Map(features.map(f => [f.id, f]));
   const screens = features.filter(f => f.group === 'Screens');
   const studioToolFeature = tool =>
-    ['calculator', 'pdf-contents', 'fds'].includes(tool) ? 'studio' : 'studio.' + tool;
+    ['calculator', 'pdf-contents', 'fds', 'draw-board'].includes(tool)
+      ? 'studio'
+      : 'studio.' + tool;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   function preset(mode = 'use') {
     return Object.fromEntries(
