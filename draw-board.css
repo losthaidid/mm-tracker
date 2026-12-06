@@ -164,6 +164,32 @@
   width: 100%;
   font-size: 16px;
 }
+.draw-board-dialog .db-text {
+  max-height: calc(100% - 16px);
+  overflow: auto;
+}
+.draw-board-dialog .db-formula-preview {
+  min-height: 46px;
+  max-height: min(155px, 25dvh);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid #b7caca;
+  border-radius: 6px;
+  background: #fff;
+}
+.draw-board-dialog .db-formula-preview pre {
+  margin: 2px 0 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.draw-board-dialog :is([data-db='delete'], [data-db='delete-text']):enabled {
+  color: #9b2536;
+}
+.draw-board-dialog [data-db='delete'] {
+  position: absolute;
+  inset: 8px 8px auto auto;
+}
 .draw-board-dialog .db-footer output {
   min-width: 49px;
   text-align: center;

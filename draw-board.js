@@ -74,12 +74,14 @@
         </div>
         <div class="db-stage">
           <canvas tabindex="0" aria-label="${pad ? 'Blank drawing pad mapped to your Draw Board' : 'Shared drawing canvas'}"></canvas>
+          <button type="button" data-db="delete" hidden disabled>Delete</button>
           <form class="db-text" hidden>
             <label for="drawBoardText">Board text</label>
-            <textarea id="drawBoardText" rows="3" required maxlength="600" aria-describedby="drawBoardTextHint"></textarea>
-            <small id="drawBoardTextHint">Type = after an expression to show the result.</small>
+            <textarea id="drawBoardText" rows="3" required maxlength="${E.textLimit}" aria-describedby="drawBoardTextHint"></textarea>
+            <small id="drawBoardTextHint">Put each variable on its own line, such as Purchase Order = 10. Use its name in a formula below.</small>
+            <div class="db-formula-preview" data-db-formula-preview hidden><strong>On the board</strong><pre data-db-formula-result></pre></div>
             <small data-db-math role="status" hidden></small>
-            <div class="db-actions"><button class="primary" type="submit">Place text</button><button type="button" data-db="text-cancel">Cancel</button></div>
+            <div class="db-actions"><button class="primary" type="submit">Place text</button><button type="button" data-db="text-cancel">Cancel</button><button type="button" data-db="delete-text" hidden>Delete text</button></div>
           </form>
           <section class="db-confirm" data-db-confirm aria-labelledby="drawBoardClearTitle" hidden>
             <h3 id="drawBoardClearTitle">Clear the whole board?</h3>
@@ -102,6 +104,9 @@
       const status = $('[data-db-status]'),
         form = $('.db-text'),
         text = $('textarea'),
+        formulaPreview = $('[data-db-formula-preview]'),
+        formulaResult = $('[data-db-formula-result]'),
+        mathFeedback = $('[data-db-math]'),
         confirmation = $('[data-db-confirm]'),
         canvasHint = $('[data-db-help]');
       const active = () => session?.dialog === dialog && allowed() && adapter.owner() === owner;
@@ -211,7 +216,10 @@
             'is-live',
             state.live && !state.pending && !message && state.message === 'Live sync on'
           );
-          $('[data-db="undo"]').disabled = !state.ready || !history.length;
+          const undo = history.at(-1);
+          $('[data-db="undo"]').disabled =
+            !state.ready || !undo || (undo.deleted && !!state.pending);
+          $('[data-db="delete"]').disabled = !state.ready || !state.objects.has(selected);
           $('[data-db="convert"]').disabled = !state.ready || !draft?.paths.length;
           $('[data-db="clear"]').disabled =
             !state.ready || !!state.pending || state.clearing || !state.objects.size;
@@ -274,8 +282,19 @@
         const before = sync?.state().objects.get(id) || null;
         if ((existing && !before) || !sync?.edit(id, data, !!before)) return false;
         shareObject(id, data, true);
-        history.push({ id, before });
+        recordEdit({ id, before });
+        return true;
+      }
+      function recordEdit(edit) {
+        history.push(edit);
         if (history.length > 100) history.shift();
+      }
+      function deleteObject(id) {
+        const before = sync.state().objects.get(id);
+        if (!before || !sync.edit(id, null, true)) return false;
+        recordEdit({ id, before, deleted: true });
+        if (draft?.id === id) draft = null;
+        update();
         return true;
       }
       function endStroke(cancel = false) {
@@ -334,7 +353,7 @@
             handle,
             box: E.selectionBounds(original, 26 * unit),
           };
-        repaint();
+        update();
       }
       function endObject(cancel = false) {
         const edit = gesture;
@@ -463,7 +482,10 @@
           );
           const id = E.hitObject(objects, point, 2 * worldUnit());
           const existing = objects.get(id);
-          openText({ id, point, existing, style: inkStyle() }, existing?.text || '');
+          openText(
+            { id, point, existing, style: inkStyle() },
+            existing?.source ?? existing?.text ?? ''
+          );
         } else endStroke(cancelled);
       }
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
@@ -483,10 +505,12 @@
         endObject(true);
         textPoint = null;
         dismissText();
+        if (next !== mode) selected = null;
         mode = next;
         for (const control of dialog.querySelectorAll('[data-db-mode]'))
           control.setAttribute('aria-pressed', String(control.dataset.dbMode === mode));
         $('[data-db="convert"]').hidden = mode !== 'handwriting';
+        $('[data-db="delete"]').hidden = mode !== 'move';
         canvas.dataset.tool = mode;
         canvasHint.textContent =
           mode === 'move'
@@ -496,12 +520,13 @@
               : pad
                 ? 'Two fingers pan or zoom.'
                 : 'Scroll to zoom. Use Pan to move the view.';
-        repaint();
+        update();
       }
       function openText(next, value) {
         editor = next;
         text.value = value;
-        $('[data-db-math]').hidden = true;
+        $('[data-db="delete-text"]').hidden = !next.existing;
+        refreshTextPreview();
         form.hidden = false;
         form.querySelector('label').textContent = next.ink ? 'Recognized text' : 'Board text';
         text.focus();
@@ -511,6 +536,13 @@
         editor = null;
         form.hidden = true;
         if (focus) (mode === 'handwriting' ? $('[data-db="convert"]') : canvas).focus();
+      }
+      function refreshTextPreview(error) {
+        const preview = E.textFormulas(text.value);
+        formulaPreview.hidden = !preview.calculated;
+        formulaResult.textContent = preview.text;
+        mathFeedback.textContent = error || preview.error || '';
+        mathFeedback.hidden = !mathFeedback.textContent;
       }
       function resetEdits() {
         endStroke(true);
@@ -550,35 +582,32 @@
             editor === handwriting &&
             text.value === recognized &&
             suggestion
-          )
-            text.value = suggestion.slice(0, 600);
+          ) {
+            text.value = suggestion.slice(0, E.textLimit);
+            refreshTextPreview();
+          }
         } catch {
         } finally {
           recognizer?.finish();
         }
       }
       text.addEventListener('input', event => {
-        const feedback = $('[data-db-math]');
-        feedback.hidden = true;
+        if (event.isComposing) return;
         const caret = text.selectionStart;
-        if (
-          event.isComposing ||
-          !event.inputType?.startsWith('insert') ||
-          text.value[caret - 1] !== '='
-        )
-          return;
-        const line = text.value.slice(text.value.lastIndexOf('\n', caret - 1) + 1, caret - 1);
-        const calculation = E.arithmetic(line.slice(line.lastIndexOf(':') + 1));
-        if (!calculation) return;
-        if (calculation.error) {
-          feedback.textContent = calculation.error;
-          feedback.hidden = false;
-          return;
+        let error;
+        if (event.inputType?.startsWith('insert') && text.value[caret - 1] === '=') {
+          const line = text.value.slice(text.value.lastIndexOf('\n', caret - 1) + 1, caret - 1);
+          const calculation = E.arithmetic(line.slice(line.lastIndexOf(':') + 1));
+          if (calculation?.result !== undefined) {
+            const result = ' ' + calculation.result;
+            if (text.value.length + result.length <= text.maxLength)
+              text.setRangeText(result, caret, caret, 'end');
+          }
+          error = calculation?.error;
         }
-        const result = ' ' + calculation.result;
-        if (text.value.length + result.length <= text.maxLength)
-          text.setRangeText(result, caret, caret, 'end');
+        refreshTextPreview(error);
       });
+      text.addEventListener('compositionend', () => refreshTextPreview());
       canvas.addEventListener('keydown', event => {
         if (
           event.key !== 'Enter' ||
@@ -602,11 +631,12 @@
         const value = text.value.trim();
         if (!editor || !value) return;
         const { id, ink, existing, point, style } = editor;
-        if (existing?.text === value) {
+        if (existing && (existing.source ?? existing.text) === value) {
           dismissText(true);
           return;
         }
-        const lines = value.split('\n');
+        const rendered = E.textFormulas(value).text;
+        const lines = rendered.split('\n');
         let frame;
         if (ink) {
           const box = E.bounds(ink.paths.flat());
@@ -632,7 +662,8 @@
           ...(existing && { color: existing.color, size: existing.size }),
           ...frame,
           kind: 'text',
-          text: value,
+          text: rendered,
+          ...(rendered !== value && { source: value }),
         };
         if (commit(id || root.crypto.randomUUID(), data, !!id)) {
           if (ink) draft = null;
@@ -683,7 +714,7 @@
           setView(E.navigate(view, center, center, action === 'zoom-in' ? 1.25 : 0.8), true, true);
         } else if (action === 'undo') {
           const edit = history.at(-1);
-          if (edit && sync.edit(edit.id, edit.before, true)) {
+          if (edit && sync.edit(edit.id, edit.before, !edit.deleted)) {
             history.pop();
             if (edit.before?.kind === 'ink' && mode === 'handwriting') {
               const { paths, color, size } = edit.before;
@@ -692,7 +723,11 @@
             update();
           }
         } else if (action === 'convert') void convert();
-        else if (action === 'text-cancel') dismissText(true);
+        else if (action === 'delete') {
+          if (confirmation.hidden && form.hidden && selected) deleteObject(selected);
+        } else if (action === 'delete-text') {
+          if (editor?.existing && deleteObject(editor.id)) dismissText(true);
+        } else if (action === 'text-cancel') dismissText(true);
         else if (action === 'clear') {
           confirmRevision = sync.state().revision;
           confirmation.hidden = false;

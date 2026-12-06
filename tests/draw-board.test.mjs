@@ -82,3 +82,30 @@ test('board math uses operator precedence and accepts grouped expressions', () =
   assert.ok(E.arithmetic('(8 + 4]').error);
   assert.equal(E.arithmetic('text'), null);
 });
+
+test('one text box resolves multiword variables and updates dependent results', () => {
+  const source = 'Purchase Order = 10\nGR = 10\nbalance = Purchase Order - GR';
+  const first = E.textFormulas(source);
+  assert.equal(first.text, 'Purchase Order = 10\nGR = 10\nbalance = 0');
+  assert.equal(first.calculated, true);
+  assert.equal(first.error, undefined);
+  const changed = source.replace('GR = 10', 'GR = 6') + '\nOpen Qty = balance + [gr / 2]';
+  assert.equal(E.textFormulas(changed).text, 'Purchase Order = 10\nGR = 6\nbalance = 4\nOpen Qty = 7');
+  assert.equal(E.textFormulas('Ratio = 1 / 3\nWhole = ratio * 3').text.split('\n').at(-1), 'Whole = 1');
+  const object = { ...style, kind: 'text', x: 80, y: 80, w: 250, h: 48, text: first.text, source };
+  assert.ok(E.valid(object));
+  assert.ok(E.valid({ ...object, source: undefined }));
+  assert.equal(E.transform(object, E.selectionBounds(object), { x: 110, y: 110, w: 300, h: 100 }).source, source);
+});
+
+test('board text keeps notes intact and reports unresolved or invalid formulas', () => {
+  const note = 'Status = Awaiting approval\nNotes for next week';
+  assert.deepEqual(E.textFormulas(note), { text: note, calculated: false, error: undefined });
+  const missing = E.textFormulas('GR = 9\nBalance = PO - GR');
+  assert.match(missing.error, /PO/);
+  assert.match(missing.text, /Balance = PO - GR/);
+  const forward = E.textFormulas('Balance = Ordered - 1\nOrdered = 10');
+  assert.match(forward.error, /Ordered.*earlier line/);
+  assert.match(E.textFormulas('GR = 10\nRate = GR / 0').error, /zero/i);
+  assert.match(E.textFormulas('GR = 10\nRate = (GR + 3]').error, /brackets/);
+});

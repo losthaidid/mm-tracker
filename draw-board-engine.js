@@ -4,6 +4,16 @@
   const height = 625;
   const home = Object.freeze({ x: 0, y: 0, zoom: 1 });
   const limit = 1200;
+  const textLimit = 600;
+  const formulaName = /[\p{L}_][\p{L}\p{N}_]*(?:[ \t]+[\p{L}\p{N}_]+)*/u;
+  const assignment = new RegExp(
+    `^([ \\t]*)(${formulaName.source})[ \\t]*=(?!=)[ \\t]*(.*?)\\s*$`,
+    'u'
+  );
+  const formulaToken = new RegExp(
+    String.raw`(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|${formulaName.source}|[ \t]+|[()+*/[\]{}×÷−–-]`,
+    'gu'
+  );
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const color = /^#[0-9a-f]{6}$/i;
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -204,8 +214,12 @@
     if (item.kind === 'text')
       return (
         typeof item.text === 'string' &&
-        item.text.length <= 600 &&
+        item.text.length <= (item.source === undefined ? textLimit : textLimit * 4) &&
         item.text.trim() &&
+        (item.source === undefined ||
+          (typeof item.source === 'string' &&
+            item.source.length <= textLimit &&
+            !!item.source.trim())) &&
         [item.x, item.y, item.w, item.h].every(number) &&
         item.w > 0 &&
         item.h > 0
@@ -316,21 +330,78 @@
     const h = Math.max(8, box.h + (top ? -dy : dy));
     return { x: box.x + (left ? box.w - w : 0), y: box.y + (top ? box.h - h : 0), w, h };
   }
-  function arithmetic(expression) {
-    const source = expression.trim();
-    if (!/\d/.test(source) || !/^[\d.\s()+*/[\]{}×÷−–-]+$/.test(source)) return null;
+  function groupBrackets(source) {
     const brackets = [];
     const opening = '([{',
       closing = ')]}';
     for (const char of source) {
       if (opening.includes(char)) brackets.push(opening.indexOf(char));
-      if (closing.includes(char) && brackets.pop() !== closing.indexOf(char))
-        return { error: 'Check the brackets in this calculation.' };
+      if (closing.includes(char) && brackets.pop() !== closing.indexOf(char)) return null;
     }
-    if (brackets.length) return { error: 'Check the brackets in this calculation.' };
-    return root.WorkHubCalculatorEngine.calculate(
-      source.replace(/[[{]/g, '(').replace(/[\]}]/g, ')')
-    )[0];
+    return brackets.length ? null : source.replace(/[[{]/g, '(').replace(/[\]}]/g, ')');
+  }
+  function arithmetic(expression) {
+    const source = expression.trim();
+    if (!/\d/.test(source) || !/^[\d.\s()+*/[\]{}×÷−–-]+$/.test(source)) return null;
+    const grouped = groupBrackets(source);
+    if (!grouped) return { error: 'Check the brackets in this calculation.' };
+    return root.WorkHubCalculatorEngine.calculate(grouped)[0];
+  }
+  function textFormulas(text) {
+    const lines = text.split('\n');
+    const rows = lines.map(line => assignment.exec(line));
+    const names = new Map(),
+      labels = new Map(),
+      worksheet = [],
+      formulaRows = [],
+      errors = [];
+    const key = name => name.toLowerCase().replace(/[ \t]+/g, ' ');
+    const alias = name => names.get(key(name));
+    for (const row of rows) {
+      if (!row || alias(row[2])) continue;
+      const identifier = 'boardValue' + names.size;
+      names.set(key(row[2]), identifier);
+      labels.set(identifier, row[2]);
+    }
+    for (const [index, row] of rows.entries()) {
+      if (!row || !row[3]) continue;
+      const [, indent, name, expression] = row;
+      const tokens = expression.match(formulaToken) || [];
+      if (!tokens.some(token => alias(token)) && !/^[\d.+([{−–-]/.test(expression)) continue;
+      // A text note can contain equals signs. Only numeric expressions and variable references are formulas.
+      if (tokens.join('') !== expression) continue;
+      const unknown = tokens.find(token => /^[\p{L}_]/u.test(token) && !alias(token));
+      if (unknown) {
+        errors.push(`${name} uses “${unknown}”. Define it above this line.`);
+        continue;
+      }
+      const grouped = groupBrackets(tokens.map(token => alias(token) || token).join(''));
+      if (!grouped) {
+        errors.push(`${name} needs matching brackets.`);
+        continue;
+      }
+      if (worksheet.length >= 120) {
+        errors.push('Place the remaining formulas in another text box.');
+        break;
+      }
+      worksheet.push(`${alias(name)} = ${grouped}`);
+      formulaRows.push({ index, indent, name });
+    }
+    const evaluated = worksheet.length
+      ? root.WorkHubCalculatorEngine.calculate(worksheet.join('\n'))
+      : [];
+    for (const entry of evaluated) {
+      const { index, indent, name } = formulaRows[entry.line - 1];
+      if (entry.error) {
+        const detail = entry.error.replace(/\bboardValue\d+\b/g, id => labels.get(id) || id);
+        errors.push(`${name} · ${detail}`);
+      } else lines[index] = `${indent}${name} = ${entry.result}`;
+    }
+    return {
+      text: lines.join('\n'),
+      calculated: worksheet.length > 0 || errors.length > 0,
+      error: errors[0],
+    };
   }
   function textFont(size) {
     return '600 ' + size + 'px system-ui, sans-serif';
@@ -368,6 +439,7 @@
     height,
     home,
     limit,
+    textLimit,
     uuid,
     point,
     valid,
@@ -385,6 +457,7 @@
     transform,
     reshape,
     arithmetic,
+    textFormulas,
     textFont,
     paint,
     round,
