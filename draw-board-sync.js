@@ -12,6 +12,7 @@
       closed = false;
     let reading = false,
       writing = false,
+      clearing = false,
       refreshRequested = false,
       problem = '',
       saveProblem = '';
@@ -21,15 +22,19 @@
       timer;
     const active = () => !closed && valid();
     try {
-      for (const [id, data] of JSON.parse(root.sessionStorage.getItem(storageKey) || '[]').slice(
-        0,
-        60
-      ))
-        if (E.uuid.test(id) && (data === null || E.valid(data))) pending.set(id, data);
+      for (const [id, data, existing] of JSON.parse(
+        root.sessionStorage.getItem(storageKey) || '[]'
+      ).slice(0, 60))
+        if (E.uuid.test(id) && (data === null || E.valid(data)))
+          pending.set(id, { data, existing: existing === true });
     } catch {}
     function store() {
       try {
-        if (pending.size) root.sessionStorage.setItem(storageKey, JSON.stringify([...pending]));
+        if (pending.size)
+          root.sessionStorage.setItem(
+            storageKey,
+            JSON.stringify([...pending].map(([id, { data, existing }]) => [id, data, existing]))
+          );
         else root.sessionStorage.removeItem(storageKey);
         storageFailed = false;
       } catch {
@@ -62,27 +67,32 @@
     }
     function state() {
       const displayed = new Map(objects);
-      for (const [id, data] of revision < 0 ? [] : pending) {
+      for (const [id, { data, existing }] of revision < 0 ? [] : pending) {
+        if (existing && !displayed.has(id)) continue;
         if (data) displayed.set(id, data);
         else displayed.delete(id);
       }
       return {
         objects: displayed,
+        revision,
         live,
         ready: revision >= 0,
+        clearing,
         pending: pending.size,
         message:
           saveProblem ||
           problem ||
-          (pending.size
-            ? storageFailed
-              ? 'Saving… Keep this tab open.'
-              : 'Saving to your board…'
-            : revision < 0
-              ? 'Opening your board…'
-              : live
-                ? 'Live sync on'
-                : 'Reconnecting live sync…'),
+          (clearing
+            ? 'Clearing the board…'
+            : pending.size
+              ? storageFailed
+                ? 'Saving… Keep this tab open.'
+                : 'Saving to your board…'
+              : revision < 0
+                ? 'Opening your board…'
+                : live
+                  ? 'Live sync on'
+                  : 'Reconnecting live sync…'),
       };
     }
     async function read() {
@@ -117,25 +127,36 @@
       }
     }
     async function write() {
-      if (!active() || writing || revision < 0 || !pending.size || Date.now() < nextWrite) return;
+      if (
+        !active() ||
+        writing ||
+        clearing ||
+        revision < 0 ||
+        !pending.size ||
+        Date.now() < nextWrite
+      )
+        return;
       writing = true;
-      const [id, item] = pending.entries().next().value;
+      const [id, entry] = pending.entries().next().value;
       try {
         const { data, error } = await client.rpc('workhub_draw_board', {
           p_id: id,
-          p_object: item,
+          p_object: entry.data,
+          ...(entry.existing || objects.has(id) ? { p_revision: revision } : {}),
         });
         if (!active()) return;
         if (error) throw error;
         accept(data);
-        if (pending.get(id) === item) pending.delete(id);
+        const queued = pending.get(id);
+        if (queued === entry || data?.applied === false) pending.delete(id);
+        else if (queued && entry.data) queued.existing = true;
         store();
         saveProblem = '';
-        send('change', id);
+        if (data?.applied !== false) send('change', id);
       } catch (error) {
         if (!active()) return;
         if (['54000', '22023'].includes(error.code)) {
-          if (pending.get(id) === item) pending.delete(id);
+          if (pending.get(id) === entry) pending.delete(id);
           store();
           saveProblem =
             error.code === '54000'
@@ -160,25 +181,67 @@
         }
       }
     }
-    function edit(id, data) {
-      if (!active() || revision < 0 || !E.uuid.test(id) || (data !== null && !E.valid(data)))
+    function edit(id, data, existing = false) {
+      if (
+        !active() ||
+        clearing ||
+        revision < 0 ||
+        !E.uuid.test(id) ||
+        (data !== null && !E.valid(data))
+      )
         return false;
       if (!pending.has(id) && pending.size >= 60) {
         saveProblem = 'Wait for pending edits to sync before drawing more.';
         changed();
         return false;
       }
-      pending.set(id, data);
+      pending.set(id, { data, existing: pending.get(id)?.existing ?? existing });
       store();
       changed();
       void write();
       return true;
     }
+    async function clear(expected) {
+      if (!active() || clearing || writing || pending.size || revision < 0) return false;
+      if (expected !== revision) {
+        saveProblem = 'The board changed. Review it before clearing again.';
+        changed();
+        return false;
+      }
+      clearing = true;
+      saveProblem = '';
+      changed();
+      try {
+        const { data, error } = await client.rpc('workhub_draw_board', {
+          p_revision: expected,
+          p_object: { clear: true },
+        });
+        if (!active()) return false;
+        if (error) throw error;
+        if (!data || !Array.isArray(data.objects)) throw Error('Missing board state.');
+        accept(data);
+        if (data.applied === false) {
+          saveProblem = 'The board changed. Review it before clearing again.';
+          return false;
+        }
+        send('clear');
+        return true;
+      } catch {
+        if (active()) {
+          saveProblem = 'Could not confirm that the board cleared. Reconnecting…';
+          void read();
+        }
+        return false;
+      } finally {
+        clearing = false;
+        if (active()) changed();
+      }
+    }
     channel
       .on('broadcast', { event: 'board' }, ({ payload }) => {
         if (!active() || !payload || !E.uuid.test(payload.sender) || payload.sender === sender)
           return;
-        if (payload.type === 'change' && E.uuid.test(payload.value)) {
+        if (payload.type === 'clear' || (payload.type === 'change' && E.uuid.test(payload.value))) {
           if (reading) refreshRequested = true;
           else void read();
         }
@@ -202,6 +265,7 @@
     return {
       state,
       edit,
+      clear,
       send,
       stop() {
         closed = true;

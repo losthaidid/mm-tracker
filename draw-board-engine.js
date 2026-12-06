@@ -33,10 +33,19 @@
       zoom: clamp(value.zoom, 0.25, 8),
     };
   }
+  function viewport(rect) {
+    const scale = Math.min(rect.width / width, rect.height / height);
+    return {
+      scale,
+      left: (rect.width - width * scale) / 2,
+      top: (rect.height - height * scale) / 2,
+    };
+  }
   function local(screenX, screenY, rect) {
+    const fit = viewport(rect);
     return [
-      ((screenX - rect.left) * width) / rect.width,
-      ((screenY - rect.top) * height) / rect.height,
+      (screenX - rect.left - fit.left) / fit.scale,
+      (screenY - rect.top - fit.top) / fit.scale,
     ];
   }
   function world(p, view) {
@@ -203,14 +212,137 @@
       );
     return false;
   }
+  function objectBounds(item) {
+    if (item.kind === 'text') return { x: item.x, y: item.y, w: item.w, h: item.h };
+    if (item.kind === 'ellipse')
+      return { x: item.cx - item.rx, y: item.cy - item.ry, w: item.rx * 2, h: item.ry * 2 };
+    return bounds(item.paths ? item.paths.flat() : item.points);
+  }
+  function selectionBounds(item, minimum = 18) {
+    const b = objectBounds(item);
+    const w = Math.max(b.w, minimum),
+      h = Math.max(b.h, minimum);
+    return { x: b.x - (w - b.w) / 2, y: b.y - (h - b.h) / 2, w, h };
+  }
+  function corners(box) {
+    const { x, y, w, h } = box;
+    return [
+      [x, y],
+      [x + w, y],
+      [x + w, y + h],
+      [x, y + h],
+    ];
+  }
+  function hitObject(objects, p, tolerance) {
+    let interior;
+    for (const [id, item] of [...objects].reverse()) {
+      const b = objectBounds(item);
+      const range = tolerance + (item.kind === 'text' ? 0 : item.size / 2);
+      if (
+        p[0] < b.x - range ||
+        p[0] > b.x + b.w + range ||
+        p[1] < b.y - range ||
+        p[1] > b.y + b.h + range
+      )
+        continue;
+      if (item.kind === 'text') return id;
+      if (item.kind === 'ellipse') {
+        const x = p[0] - item.cx,
+          y = p[1] - item.cy;
+        const outer = Math.hypot(x / (item.rx + range), y / (item.ry + range));
+        if (outer > 1) continue;
+        if (
+          Math.hypot(x / Math.max(0.01, item.rx - range), y / Math.max(0.01, item.ry - range)) >=
+            1 ||
+          Math.min(item.rx, item.ry) <= range
+        )
+          return id;
+        interior ??= id;
+        continue;
+      }
+      for (const points of item.paths || [item.points]) {
+        if (points.length === 1 && distance(p, points[0]) <= range) return id;
+        let inside = false;
+        for (let i = 0; i < points.length; i++) {
+          if (i === 0 && item.kind !== 'polygon') continue;
+          const a = points[(i + points.length - 1) % points.length],
+            b = points[i];
+          if (toSegment(p, a, b) <= range) return id;
+          if (
+            item.kind === 'polygon' &&
+            a[1] > p[1] !== b[1] > p[1] &&
+            p[0] < a[0] + ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1])
+          )
+            inside = !inside;
+        }
+        if (inside) interior ??= id;
+      }
+    }
+    return interior;
+  }
+  function transform(item, from, to) {
+    const sx = to.w / from.w,
+      sy = to.h / from.h;
+    const x = value => round(to.x + (value - from.x) * sx);
+    const y = value => round(to.y + (value - from.y) * sy);
+    const points = values => values.map(([a, b]) => [x(a), y(b)]);
+    if (item.kind === 'text')
+      return {
+        ...item,
+        x: x(item.x),
+        y: y(item.y),
+        w: Math.max(1, round(item.w * sx)),
+        h: Math.max(1, round(item.h * sy)),
+      };
+    const size = clamp(round(item.size * Math.sqrt(sx * sy)), 0.1, 80);
+    if (item.kind === 'ellipse')
+      return {
+        ...item,
+        size,
+        cx: x(item.cx),
+        cy: y(item.cy),
+        rx: Math.max(0.1, round(item.rx * sx)),
+        ry: Math.max(0.1, round(item.ry * sy)),
+      };
+    if (item.kind === 'ink') return { ...item, size, paths: item.paths.map(points) };
+    return { ...item, size, points: points(item.points) };
+  }
+  function reshape(box, delta, handle) {
+    const [dx, dy] = delta;
+    if (handle < 0) return { ...box, x: box.x + dx, y: box.y + dy };
+    const left = handle === 0 || handle === 3,
+      top = handle < 2;
+    const w = Math.max(8, box.w + (left ? -dx : dx));
+    const h = Math.max(8, box.h + (top ? -dy : dy));
+    return { x: box.x + (left ? box.w - w : 0), y: box.y + (top ? box.h - h : 0), w, h };
+  }
+  function arithmetic(expression) {
+    const source = expression.trim();
+    if (!/\d/.test(source) || !/^[\d.\s()+*/[\]{}×÷−–-]+$/.test(source)) return null;
+    const brackets = [];
+    const opening = '([{',
+      closing = ')]}';
+    for (const char of source) {
+      if (opening.includes(char)) brackets.push(opening.indexOf(char));
+      if (closing.includes(char) && brackets.pop() !== closing.indexOf(char))
+        return { error: 'Check the brackets in this calculation.' };
+    }
+    if (brackets.length) return { error: 'Check the brackets in this calculation.' };
+    return root.WorkHubCalculatorEngine.calculate(
+      source.replace(/[[{]/g, '(').replace(/[\]}]/g, ')')
+    )[0];
+  }
+  function textFont(size) {
+    return '600 ' + size + 'px system-ui, sans-serif';
+  }
   function paint(ctx, item) {
     ctx.fillStyle = ctx.strokeStyle = item.color;
     ctx.lineWidth = item.size;
     ctx.lineCap = ctx.lineJoin = 'round';
     if (item.kind === 'text') {
       const lines = item.text.split('\n');
-      const size = Math.max(5, item.h / lines.length);
-      ctx.font = '600 ' + size + 'px system-ui, sans-serif';
+      const size = item.h / lines.length;
+      ctx.font = textFont(size);
       ctx.textBaseline = 'middle';
       for (const [i, line] of lines.entries())
         ctx.fillText(line, item.x, item.y + (i + 0.5) * size, item.w);
@@ -240,12 +372,20 @@
     point,
     valid,
     camera,
+    viewport,
     local,
     world,
     navigate,
     bounds,
     simplify,
     cleanShape,
+    selectionBounds,
+    corners,
+    hitObject,
+    transform,
+    reshape,
+    arithmetic,
+    textFont,
     paint,
     round,
   };

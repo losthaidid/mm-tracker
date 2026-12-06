@@ -7,10 +7,14 @@
 }
 .draw-board-dialog {
   box-sizing: border-box;
-  width: min(1220px, 100% - 24px);
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 9px;
+  width: calc(100% - 16px);
+  height: calc(100dvh - 16px);
   max-width: none;
-  max-height: calc(100dvh - 24px);
-  padding: 14px;
+  max-height: none;
+  padding: 12px;
   margin: auto;
   border: 1px solid var(--hub-border, #c1ceca);
   border-radius: 18px;
@@ -35,6 +39,11 @@
 .draw-board-dialog .db-head,
 .draw-board-dialog .db-footer {
   justify-content: space-between;
+  flex-direction: row;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: inherit;
 }
 .draw-board-dialog .db-head h2 {
   margin: 0;
@@ -68,7 +77,6 @@
   color: #114743;
 }
 .draw-board-dialog .db-tools {
-  margin-block: 12px 10px;
   justify-content: space-between;
 }
 .draw-board-dialog .db-options label {
@@ -85,14 +93,13 @@
 }
 .draw-board-dialog .db-stage {
   position: relative;
-  margin-inline: auto;
-  width: min(100%, calc((100dvh - 209px) * 1.6));
-  min-width: min(100%, 260px);
+  min-width: 0;
+  min-height: 0;
 }
 .draw-board-dialog canvas {
   display: block;
   width: 100%;
-  aspect-ratio: 8 / 5;
+  height: 100%;
   touch-action: none;
   background-color: #ffffff;
   background-image: radial-gradient(#becdcb 1px, transparent 1px);
@@ -101,15 +108,26 @@
   border-radius: 10px;
   cursor: crosshair;
 }
-.draw-board-dialog canvas[data-tool='4'] {
+.draw-board-dialog canvas[data-tool='move'] {
+  cursor: move;
+}
+.draw-board-dialog canvas[data-tool='pan'] {
   cursor: grab;
+}
+.draw-board-dialog canvas[data-tool='pan']:active {
+  cursor: grabbing;
+}
+.draw-board-dialog canvas[data-tool='text'] {
+  cursor: text;
 }
 .draw-board-dialog[data-pad] canvas {
   background-image: none;
 }
-.draw-board-dialog .db-stage .db-text {
+.draw-board-dialog .db-stage .db-text,
+.draw-board-dialog .db-stage .db-confirm {
   position: absolute;
-  inset: auto 8px 8px;
+  inset: auto auto 8px 8px;
+  width: min(440px, 100% - 16px);
   display: grid;
   gap: 6px;
   padding: 10px;
@@ -119,16 +137,32 @@
   border-radius: 12px;
   box-shadow: 0 8px 24px #132b3a25;
 }
-.draw-board-dialog .db-stage .db-text[hidden] {
+.draw-board-dialog .db-stage .db-text[hidden],
+.draw-board-dialog .db-stage .db-confirm[hidden] {
   display: none;
+}
+.draw-board-dialog .db-stage .db-confirm {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  padding: 16px;
+}
+.draw-board-dialog .db-confirm h3,
+.draw-board-dialog .db-confirm p {
+  margin: 0;
+}
+.draw-board-dialog [data-db='clear-confirm'] {
+  color: #fff;
+  background: #a12738;
+  border-color: #a12738;
+}
+.draw-board-dialog [data-db-math] {
+  color: #9b2536;
 }
 .draw-board-dialog .db-text textarea {
   min-height: 54px;
   width: 100%;
   font-size: 16px;
-}
-.draw-board-dialog .db-footer {
-  margin-top: 10px;
 }
 .draw-board-dialog .db-footer output {
   min-width: 49px;
@@ -136,13 +170,21 @@
   font-variant-numeric: tabular-nums;
 }
 .draw-board-dialog .db-pair {
+  position: absolute;
+  inset: 58px 12px auto auto;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 12px;
+  width: min(430px, 100% - 24px);
   padding: 10px;
-  margin-top: 10px;
   border: 1px solid var(--hub-border, #c1ceca);
   border-radius: 12px;
+  background: var(--hub-card, #f7faf9);
+  box-shadow: 0 8px 24px #132b3a25;
+}
+.draw-board-dialog .db-pair[hidden] {
+  display: none;
 }
 .draw-board-dialog .db-pair img {
   display: block;
@@ -163,18 +205,45 @@
 @media (max-width: 650px) {
   .draw-board-dialog {
     width: calc(100% - 12px);
-    max-height: calc(100dvh - 12px);
+    height: calc(100dvh - 12px);
     padding: 10px;
+    gap: 6px;
   }
   .draw-board-dialog .db-head p {
     order: 2;
     flex-basis: 100%;
   }
-  .draw-board-dialog .db-stage {
-    width: 100%;
-  }
   .draw-board-dialog button {
-    min-height: 42px;
-    padding-inline: 0.55rem;
+    min-height: 40px;
+    padding: 4px 7px;
+    font-size: 0.8rem;
+  }
+  .draw-board-dialog .db-tools,
+  .draw-board-dialog .db-modes,
+  .draw-board-dialog .db-options {
+    gap: 5px;
+  }
+  .draw-board-dialog .db-options label {
+    font-size: 0.75rem;
+    min-width: 0;
+  }
+  .draw-board-dialog .db-options {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr) auto auto;
+  }
+  .draw-board-dialog .db-options [data-db='convert'] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+  }
+  .draw-board-dialog .db-options select {
+    padding: 4px 2px;
+    width: 100%;
+    min-width: 0;
+    font-size: 0.75rem;
+  }
+  .draw-board-dialog .db-footer {
+    gap: 3px;
   }
 }

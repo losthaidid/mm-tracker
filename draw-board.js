@@ -3,7 +3,15 @@
   const doc = root.document;
   const E = root.WorkHubDrawEngine;
   const linkHash = '#draw-board-pad';
-  const clientTools = ['Pen', 'Smart Shapes', 'Handwriting', 'Laser', 'Move'];
+  const clientTools = Object.entries({
+    pen: 'Pen',
+    shape: 'Smart Shapes',
+    handwriting: 'Handwriting',
+    text: 'Text',
+    laser: 'Laser',
+    move: 'Move',
+    pan: 'Pan',
+  });
   const palette = [
     ['#172d38', 'Ink'],
     ['#007f79', 'Teal'],
@@ -55,24 +63,32 @@
           </div>
         </section>
         <div class="db-tools" role="toolbar" aria-label="Drawing tools">
-          <div class="db-modes">${clientTools.map((label, i) => `<button type="button" data-db-mode="${i}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>
+          <div class="db-modes">${clientTools.map(([tool, label]) => `<button type="button" data-db-mode="${tool}" aria-pressed="${tool === 'pen'}">${label}</button>`).join('')}</div>
           <div class="db-options">
             <label>Ink <select data-db-color>${palette.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
             <label>Width <select data-db-size><option value="3">Fine</option><option value="5" selected>Medium</option><option value="9">Bold</option></select></label>
             <button type="button" data-db="undo" disabled>Undo</button>
             <button type="button" data-db="convert" hidden disabled>Convert to text</button>
+            <button type="button" data-db="clear" disabled>Clear screen</button>
           </div>
         </div>
         <div class="db-stage">
-          <canvas aria-label="${pad ? 'Blank drawing pad mapped to your Draw Board' : 'Shared drawing canvas'}"></canvas>
+          <canvas tabindex="0" aria-label="${pad ? 'Blank drawing pad mapped to your Draw Board' : 'Shared drawing canvas'}"></canvas>
           <form class="db-text" hidden>
-            <label for="drawBoardText">Recognized text</label>
-            <textarea id="drawBoardText" rows="3" required maxlength="600"></textarea>
-            <div class="db-actions"><button class="primary" type="submit">Place text</button><button type="button" data-db="text-cancel">Keep writing</button></div>
+            <label for="drawBoardText">Board text</label>
+            <textarea id="drawBoardText" rows="3" required maxlength="600" aria-describedby="drawBoardTextHint"></textarea>
+            <small id="drawBoardTextHint">Type = after an expression to show the result.</small>
+            <small data-db-math role="status" hidden></small>
+            <div class="db-actions"><button class="primary" type="submit">Place text</button><button type="button" data-db="text-cancel">Cancel</button></div>
           </form>
+          <section class="db-confirm" data-db-confirm aria-labelledby="drawBoardClearTitle" hidden>
+            <h3 id="drawBoardClearTitle">Clear the whole board?</h3>
+            <p>This removes all drawings and text from the shared board on both devices.</p>
+            <div class="db-actions"><button type="button" data-db="clear-cancel">Cancel</button><button type="button" data-db="clear-confirm">Clear all</button></div>
+          </section>
         </div>
         <footer class="db-footer">
-          <span>${pad ? 'Draw with one finger. Use two fingers to pan or pinch.' : 'Scroll to zoom or use Move to pan.'}</span>
+          <span data-db-help>${pad ? 'Two fingers pan or zoom.' : 'Scroll to zoom. Use Pan to move the view.'}</span>
           <div class="db-actions">
             <button type="button" data-db="zoom-out" aria-label="Zoom out">−</button>
             <output data-db-zoom>100%</output>
@@ -84,20 +100,27 @@
       const canvas = $('canvas');
       const ctx = canvas.getContext('2d');
       const status = $('[data-db-status]'),
-        form = $('form'),
-        text = $('textarea');
+        form = $('.db-text'),
+        text = $('textarea'),
+        confirmation = $('[data-db-confirm]'),
+        canvasHint = $('[data-db-help]');
       const active = () => session?.dialog === dialog && allowed() && adapter.owner() === owner;
       const fingers = new Map(),
         remote = new Map(),
         history = [];
       let sync,
         frame = 0,
-        mode = 0,
+        mode = 'pen',
         view = E.home,
         stroke = null,
         pinch = null,
-        dragging = null;
+        dragging = null,
+        selected = null,
+        gesture = null;
       let draft = null,
+        editor = null,
+        textPoint = null,
+        confirmRevision = null,
         lastEvent = 0,
         preview = false,
         message = '';
@@ -125,20 +148,28 @@
             canvas.width = w;
             canvas.height = h;
           }
-          ctx.setTransform(w / E.width, 0, 0, h / E.height, 0, 0);
-          ctx.clearRect(0, 0, E.width, E.height);
+          const fit = E.viewport({ width: w, height: h });
+          ctx.resetTransform();
+          ctx.clearRect(0, 0, w, h);
+          ctx.setTransform(fit.scale, 0, 0, fit.scale, fit.left, fit.top);
           ctx.scale(view.zoom, view.zoom);
           ctx.translate(-view.x, -view.y);
-          const painted = !pad || preview;
+          const painted = !pad || preview || mode === 'move';
           if (painted) {
-            const transientIds = new Set([...remote.values()].map(item => item.id).filter(Boolean));
-            for (const [id, item] of sync?.state().objects || []) {
-              if (!transientIds.has(id)) E.paint(ctx, item);
-            }
+            const objects = sync?.state().objects || new Map();
+            const overrides = new Map();
             for (const transient of remote.values()) {
-              if (transient.laser) dot(transient.point);
-              else E.paint(ctx, transient.object);
+              if (transient.id) overrides.set(transient.id, transient.object);
             }
+            if (gesture?.next) overrides.set(gesture.id, gesture.next);
+            for (const [id, item] of objects) E.paint(ctx, overrides.get(id) || item);
+            for (const [id, item] of overrides) if (!objects.has(id)) E.paint(ctx, item);
+            if (mode === 'move' && objects.has(selected))
+              outline(
+                overrides.get(selected) || objects.get(selected),
+                pixelRatio / fit.scale / view.zoom
+              );
+            for (const transient of remote.values()) if (transient.laser) dot(transient.point);
           }
           if (stroke) {
             if (stroke.laser) {
@@ -157,6 +188,21 @@
         ctx.strokeStyle = '#fff';
         ctx.stroke();
       }
+      function outline(item, unit) {
+        const box = E.selectionBounds(item, 26 * unit);
+        ctx.save();
+        ctx.strokeStyle = '#007f79';
+        ctx.fillStyle = '#ffffff';
+        ctx.lineWidth = 1.5 * unit;
+        ctx.setLineDash([4 * unit, 3 * unit]);
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+        ctx.setLineDash([]);
+        for (const [x, y] of E.corners(box)) {
+          ctx.fillRect(x - 4 * unit, y - 4 * unit, 8 * unit, 8 * unit);
+          ctx.strokeRect(x - 4 * unit, y - 4 * unit, 8 * unit, 8 * unit);
+        }
+        ctx.restore();
+      }
       function update() {
         const state = sync?.state();
         if (state) {
@@ -167,6 +213,10 @@
           );
           $('[data-db="undo"]').disabled = !state.ready || !history.length;
           $('[data-db="convert"]').disabled = !state.ready || !draft?.paths.length;
+          $('[data-db="clear"]').disabled =
+            !state.ready || !!state.pending || state.clearing || !state.objects.size;
+          if (selected && !state.objects.has(selected)) selected = null;
+          if (draft && !state.objects.has(draft.id)) draft = null;
         }
         dialog.toggleAttribute('data-ready', !!state?.ready);
         repaint();
@@ -186,6 +236,12 @@
             object: { kind: 'stroke', points: item.points, ...item.style },
           });
       }
+      function shareObject(id, object, force = false) {
+        const now = Date.now();
+        if (!force && now - lastEvent < 40) return;
+        lastEvent = now;
+        sync?.send('stroke', { id, object });
+      }
       function setView(next, send = false, force = false) {
         if (!next) return;
         view = next;
@@ -200,22 +256,24 @@
         if (type === 'hello') {
           if (!pad) sync?.send('view', view);
         } else if (type === 'view') {
-          if (!fingers.size && !dragging) setView(E.camera(value));
+          if (!fingers.size && !dragging && !gesture) setView(E.camera(value));
         } else if (type === 'stroke' && E.uuid.test(value?.id) && E.valid(value.object)) {
           if (!remote.has(sender) && remote.size >= 20) return;
           remote.set(sender, { id: value.id, object: value.object, expiry: Date.now() + 2500 });
         } else if (type === 'laser' && E.point(value)) {
           if (!remote.has(sender) && remote.size >= 20) return;
           remote.set(sender, { laser: true, point: value, expiry: Date.now() + 440 });
+        } else if (type === 'clear') {
+          resetEdits();
         } else if (type === 'end' || (type === 'change' && remote.get(sender)?.id === value)) {
           remote.delete(sender);
         }
         repaint();
       }
-      function commit(id, data) {
+      function commit(id, data, existing = false) {
         const before = sync?.state().objects.get(id) || null;
-        if (!sync?.edit(id, data)) return false;
-        sync.send('stroke', { id, object: data });
+        if ((existing && !before) || !sync?.edit(id, data, !!before)) return false;
+        shareObject(id, data, true);
         history.push({ id, before });
         if (history.length > 100) history.shift();
         return true;
@@ -230,7 +288,7 @@
           return;
         }
         const points = E.simplify(current.points, 0.9 / view.zoom);
-        if (mode === 2) {
+        if (mode === 'handwriting') {
           const prior = draft?.paths || [];
           const paths = [...prior, points];
           const id = draft?.id || current.id;
@@ -242,7 +300,7 @@
           } else if (commit(id, ink)) draft = { id, paths, style };
         } else {
           const item =
-            mode === 1
+            mode === 'shape'
               ? E.cleanShape(current.points, current.style)
               : { kind: 'stroke', points, ...current.style };
           commit(current.id, item);
@@ -250,6 +308,40 @@
         update();
       }
       const coords = e => E.local(e.clientX, e.clientY, canvas.getBoundingClientRect());
+      const worldUnit = () => 1 / (E.viewport(canvas.getBoundingClientRect()).scale * view.zoom);
+      const inkStyle = () => ({
+        color: $('[data-db-color]').value,
+        size: +$('[data-db-size]').value / view.zoom,
+      });
+      function startObject(point, touch) {
+        const objects = sync.state().objects;
+        const unit = worldUnit();
+        const prior = objects.get(selected);
+        const box = prior && E.selectionBounds(prior, 26 * unit);
+        const tolerance = (touch ? 12 : 8) * unit;
+        const handle = box
+          ? E.corners(box).findIndex(
+              ([x, y]) => Math.abs(point[0] - x) <= tolerance && Math.abs(point[1] - y) <= tolerance
+            )
+          : -1;
+        selected = handle >= 0 ? selected : E.hitObject(objects, point, tolerance);
+        const original = objects.get(selected);
+        if (original)
+          gesture = {
+            id: selected,
+            original,
+            point,
+            handle,
+            box: E.selectionBounds(original, 26 * unit),
+          };
+        repaint();
+      }
+      function endObject(cancel = false) {
+        const edit = gesture;
+        gesture = null;
+        if (edit?.next && (cancel || !commit(edit.id, edit.next, true))) sync?.send('end');
+        update();
+      }
       const pair = () => {
         const [a, b] = fingers.values();
         return {
@@ -260,6 +352,9 @@
       canvas.addEventListener('pointerdown', event => {
         if (
           !sync.state().ready ||
+          sync.state().clearing ||
+          !confirmation.hidden ||
+          !form.hidden ||
           !active() ||
           (event.button !== 0 && event.pointerType !== 'touch') ||
           fingers.size >= 2
@@ -271,24 +366,31 @@
         fingers.set(event.pointerId, local);
         if (fingers.size === 2) {
           endStroke(true);
+          endObject(true);
+          textPoint = null;
           dragging = null;
           pinch = { ...pair(), view };
           return;
         }
         message = '';
-        if (mode === 4) {
+        if (mode === 'pan') {
           dragging = { local, view };
           return;
         }
-        const style = {
-          color: $('[data-db-color]').value,
-          size: +$('[data-db-size]').value / view.zoom,
-        };
+        const point = E.world(local, view);
+        if (mode === 'move') {
+          startObject(point, event.pointerType === 'touch');
+          return;
+        }
+        if (mode === 'text') {
+          textPoint = point;
+          return;
+        }
         stroke = {
           id: root.crypto.randomUUID(),
-          points: [E.world(local, view)],
-          style,
-          laser: mode === 3,
+          points: [point],
+          style: inkStyle(),
+          laser: mode === 'laser',
         };
         if (stroke.laser) transmit(stroke, true);
         repaint();
@@ -310,6 +412,20 @@
           );
         } else if (dragging) {
           setView(E.navigate(dragging.view, dragging.local, local), true);
+        } else if (gesture) {
+          const point = E.world(local, view);
+          const delta = point.map((value, index) => value - gesture.point[index]);
+          if (!gesture.next && Math.hypot(...delta) < 2 * worldUnit()) return;
+          const next = E.transform(
+            gesture.original,
+            gesture.box,
+            E.reshape(gesture.box, delta, gesture.handle)
+          );
+          if (E.valid(next)) {
+            gesture.next = next;
+            shareObject(gesture.id, next);
+            repaint();
+          }
         } else if (stroke) {
           const point = E.world(local, view);
           if (stroke.laser) stroke.points = [point];
@@ -328,6 +444,7 @@
       });
       function finish(event) {
         if (!fingers.delete(event.pointerId)) return;
+        const cancelled = event.type === 'pointercancel' || event.type === 'lostpointercapture';
         if (pinch) {
           if (!fingers.size) {
             sync.send('view', view);
@@ -336,14 +453,25 @@
         } else if (dragging) {
           sync.send('view', view);
           dragging = null;
-        } else endStroke(event.type === 'pointercancel' || event.type === 'lostpointercapture');
+        } else if (gesture) endObject(cancelled);
+        else if (textPoint) {
+          const point = textPoint;
+          textPoint = null;
+          if (cancelled) return;
+          const objects = new Map(
+            [...sync.state().objects].filter(([, item]) => item.kind === 'text')
+          );
+          const id = E.hitObject(objects, point, 2 * worldUnit());
+          const existing = objects.get(id);
+          openText({ id, point, existing, style: inkStyle() }, existing?.text || '');
+        } else endStroke(cancelled);
       }
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
         canvas.addEventListener(type, finish);
       canvas.addEventListener(
         'wheel',
         event => {
-          if (!sync.state().ready || fingers.size) return;
+          if (!sync.state().ready || fingers.size || !confirmation.hidden) return;
           event.preventDefault();
           const local = coords(event);
           setView(E.navigate(view, local, local, Math.exp(-event.deltaY * 0.002)), true, true);
@@ -352,20 +480,58 @@
       );
       function changeMode(next) {
         endStroke(true);
+        endObject(true);
+        textPoint = null;
+        dismissText();
         mode = next;
         for (const control of dialog.querySelectorAll('[data-db-mode]'))
-          control.setAttribute('aria-pressed', String(+control.dataset.dbMode === mode));
-        $('[data-db="convert"]').hidden = mode !== 2;
+          control.setAttribute('aria-pressed', String(control.dataset.dbMode === mode));
+        $('[data-db="convert"]').hidden = mode !== 'handwriting';
         canvas.dataset.tool = mode;
+        canvasHint.textContent =
+          mode === 'move'
+            ? 'Drag an object to move it. Drag a corner handle to resize it.'
+            : mode === 'text'
+              ? 'Click the board to add text, or click existing text to edit it.'
+              : pad
+                ? 'Two fingers pan or zoom.'
+                : 'Scroll to zoom. Use Pan to move the view.';
+        repaint();
+      }
+      function openText(next, value) {
+        editor = next;
+        text.value = value;
+        $('[data-db-math]').hidden = true;
+        form.hidden = false;
+        form.querySelector('label').textContent = next.ink ? 'Recognized text' : 'Board text';
+        text.focus();
+        text.select();
+      }
+      function dismissText(focus = false) {
+        editor = null;
+        form.hidden = true;
+        if (focus) (mode === 'handwriting' ? $('[data-db="convert"]') : canvas).focus();
+      }
+      function resetEdits() {
+        endStroke(true);
+        endObject(true);
+        dragging = pinch = null;
+        fingers.clear();
+        remote.clear();
+        history.length = 0;
+        selected = draft = null;
+        textPoint = null;
+        confirmRevision = null;
+        confirmation.hidden = true;
+        dismissText();
+        update();
       }
       async function convert() {
         if (!draft?.paths.length) return;
         const current = draft;
         const recognized = root.WorkHubDrawHandwriting.recognize(current.paths);
-        text.value = recognized;
-        form.hidden = false;
-        text.focus();
-        text.select();
+        const handwriting = { id: current.id, ink: current, style: current.style };
+        openText(handwriting, recognized);
         const navigator = root.navigator;
         if (!navigator.createHandwritingRecognizer || !root.HandwritingStroke) return;
         let recognizer;
@@ -381,7 +547,7 @@
           if (
             active() &&
             draft === current &&
-            !form.hidden &&
+            editor === handwriting &&
             text.value === recognized &&
             suggestion
           )
@@ -391,23 +557,86 @@
           recognizer?.finish();
         }
       }
+      text.addEventListener('input', event => {
+        const feedback = $('[data-db-math]');
+        feedback.hidden = true;
+        const caret = text.selectionStart;
+        if (
+          event.isComposing ||
+          !event.inputType?.startsWith('insert') ||
+          text.value[caret - 1] !== '='
+        )
+          return;
+        const line = text.value.slice(text.value.lastIndexOf('\n', caret - 1) + 1, caret - 1);
+        const calculation = E.arithmetic(line.slice(line.lastIndexOf(':') + 1));
+        if (!calculation) return;
+        if (calculation.error) {
+          feedback.textContent = calculation.error;
+          feedback.hidden = false;
+          return;
+        }
+        const result = ' ' + calculation.result;
+        if (text.value.length + result.length <= text.maxLength)
+          text.setRangeText(result, caret, caret, 'end');
+      });
+      canvas.addEventListener('keydown', event => {
+        if (
+          event.key !== 'Enter' ||
+          mode !== 'text' ||
+          !form.hidden ||
+          !confirmation.hidden ||
+          !sync.state().ready ||
+          sync.state().clearing
+        )
+          return;
+        event.preventDefault();
+        openText({ point: E.world([E.width / 2, E.height / 2], view), style: inkStyle() }, '');
+      });
+      text.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+        event.preventDefault();
+        form.requestSubmit();
+      });
       form.addEventListener('submit', event => {
         event.preventDefault();
-        if (!draft || !text.value.trim()) return;
-        const b = E.bounds(draft.paths.flat());
+        const value = text.value.trim();
+        if (!editor || !value) return;
+        const { id, ink, existing, point, style } = editor;
+        if (existing?.text === value) {
+          dismissText(true);
+          return;
+        }
+        const lines = value.split('\n');
+        let frame;
+        if (ink) {
+          const box = E.bounds(ink.paths.flat());
+          frame = { x: box.x, y: box.y - 2, w: Math.max(9, box.w), h: Math.max(10, box.h + 4) };
+        } else {
+          const size = existing ? existing.h / existing.text.split('\n').length : 28 * worldUnit();
+          ctx.save();
+          ctx.font = E.textFont(size);
+          const width = Math.max(...lines.map(line => ctx.measureText(line).width));
+          const naturalWidth =
+            existing &&
+            Math.max(...existing.text.split('\n').map(line => ctx.measureText(line).width));
+          ctx.restore();
+          frame = {
+            x: existing?.x ?? point[0],
+            y: existing?.y ?? point[1],
+            w: Math.max(9, naturalWidth ? (width * existing.w) / naturalWidth : width),
+            h: size * lines.length,
+          };
+        }
         const data = {
+          ...style,
+          ...(existing && { color: existing.color, size: existing.size }),
+          ...frame,
           kind: 'text',
-          text: text.value.trim(),
-          x: b.x,
-          y: b.y - 2,
-          w: Math.max(9, b.w),
-          h: Math.max(10, b.h + 4),
-          ...draft.style,
+          text: value,
         };
-        if (commit(draft.id, data)) {
-          draft = null;
-          form.hidden = true;
-          $('[data-db="convert"]').focus();
+        if (commit(id || root.crypto.randomUUID(), data, !!id)) {
+          if (ink) draft = null;
+          dismissText(true);
           update();
         }
       });
@@ -428,7 +657,7 @@
       }
       dialog.addEventListener('click', async event => {
         const tool = event.target.closest('[data-db-mode]');
-        if (tool) changeMode(+tool.dataset.dbMode);
+        if (tool && confirmation.hidden) changeMode(tool.dataset.dbMode);
         const btn = event.target.closest('[data-db]');
         if (!btn) return;
         const action = btn.dataset.db;
@@ -454,23 +683,41 @@
           setView(E.navigate(view, center, center, action === 'zoom-in' ? 1.25 : 0.8), true, true);
         } else if (action === 'undo') {
           const edit = history.at(-1);
-          if (edit && sync.edit(edit.id, edit.before)) {
+          if (edit && sync.edit(edit.id, edit.before, true)) {
             history.pop();
-            if (edit.before?.kind === 'ink' && mode === 2) {
+            if (edit.before?.kind === 'ink' && mode === 'handwriting') {
               const { paths, color, size } = edit.before;
               draft = { id: edit.id, paths, style: { color, size } };
             } else if (draft?.id === edit.id) draft = null;
             update();
           }
         } else if (action === 'convert') void convert();
-        else if (action === 'text-cancel') {
-          form.hidden = true;
-          $('[data-db="convert"]').focus();
+        else if (action === 'text-cancel') dismissText(true);
+        else if (action === 'clear') {
+          confirmRevision = sync.state().revision;
+          confirmation.hidden = false;
+          $('[data-db="clear-cancel"]').focus();
+        } else if (action === 'clear-cancel' || action === 'clear-confirm') {
+          confirmation.hidden = true;
+          const expected = confirmRevision;
+          confirmRevision = null;
+          if (action === 'clear-cancel') {
+            $('[data-db="clear"]').focus();
+          } else {
+            message = '';
+            if ((await sync.clear(expected)) && active()) {
+              resetEdits();
+              flash('Board cleared.');
+            }
+            if (active()) canvas.focus();
+          }
         }
       });
       dialog.addEventListener('cancel', event => {
         event.preventDefault();
-        close(true);
+        if (!confirmation.hidden) $('[data-db="clear-cancel"]').click();
+        else if (!form.hidden) dismissText(true);
+        else close(true);
       });
       const resize = root.ResizeObserver ? new root.ResizeObserver(repaint) : null;
       session = {
