@@ -33,7 +33,8 @@
       overrides = {},
       drag = null,
       suppressClick = 0;
-    let sentences = null;
+    let sentences = null,
+      imageImport = null;
     let audio = null,
       audioReady = false,
       audioPending = null,
@@ -1063,6 +1064,7 @@
             button('discard-draft', 'Discard changes')
           : button('new', '＋ New process', '', 'primary') +
             (sentences?.header() || '') +
+            (imageImport?.header() || '') +
             (isSaved
               ? button('edit-process', 'Edit process') + button('duplicate', 'Duplicate')
               : button('keep', 'Save this example'));
@@ -1749,6 +1751,7 @@
       resetOwner();
       videoJobs?.mount();
       sentences?.sync();
+      imageImport?.sync();
       presenter?.sync();
       if (a.active && !a.active()) {
         closeOverlay();
@@ -3845,25 +3848,44 @@
       },
       tell: a.tell,
     });
+    const busy = () => !!draft || editing;
+    function adoptImported(candidate, message) {
+      guard(owner);
+      if (busy()) throw Error('Finish the open process draft first.');
+      draft = candidate;
+      baseFingerprint = '';
+      processId = candidate.id;
+      scenarioId = candidate.scenarios[0].id;
+      routeChoices = {};
+      overrides = {};
+      route = null;
+      editing = false;
+      selected = '';
+      editorSnapshot = null;
+      paused = false;
+      setMode('full', false);
+      a.tell(message);
+    }
     sentences = root.WorkHubProcessSentences?.install({
       ...a,
-      busy: () => !!draft || editing,
+      busy,
+      adopt: candidate =>
+        adoptImported(
+          candidate,
+          'Sentence draft opened. Review the flow and choose Save process when ready.'
+        ),
+    });
+    imageImport = root.WorkHubProcessImageImport?.install({
+      ...a,
+      busy,
       adopt(candidate) {
-        guard(owner);
-        if (draft || editing) throw Error('Finish the open process draft first.');
-        draft = candidate;
-        baseFingerprint = '';
-        processId = candidate.id;
-        scenarioId = candidate.scenarios[0].id;
-        routeChoices = {};
-        overrides = {};
-        route = null;
-        editing = false;
-        selected = '';
-        editorSnapshot = null;
-        paused = false;
-        setMode('full', false);
-        a.tell('Sentence draft opened. Review the flow and choose Save process when ready.');
+        const check = E.copy(a.state());
+        E.store(check, candidate);
+        E.validate(check);
+        adoptImported(
+          candidate,
+          'Image draft opened. Review the flow and choose Save process when ready.'
+        );
       },
     });
     return {
