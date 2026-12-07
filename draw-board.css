@@ -1,5 +1,85 @@
-.draw-board-entry .actions {
-  margin-top: 1rem;
+#drawBoardLauncher {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--hub-accent) 70%, var(--hub-surface));
+  border-radius: 17px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--hub-accent) 88%, #fff),
+    color-mix(in srgb, var(--hub-accent) 65%, #102841)
+  );
+  color: var(--hub-on-accent);
+  box-shadow: 0 5px 18px #10284140, inset 0 1px 8px #ffffff35;
+  cursor: pointer;
+}
+#drawBoardLauncher:hover,
+#drawBoardLauncher:focus-visible {
+  outline: 2px solid var(--hub-accent);
+  outline-offset: 3px;
+}
+#drawBoardLauncher[hidden],
+html[data-workhub-startup] #drawBoardLauncher,
+body:is(.hub-private, .hub-present) #drawBoardLauncher {
+  display: none;
+}
+.db-launcher-logo {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+}
+.db-launcher-logo > svg {
+  width: 100%;
+  height: 100%;
+  stroke: currentColor;
+  stroke-width: 1.1;
+}
+.db-launcher-logo > [data-ea-icon] {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  border-radius: 11px;
+  overflow: hidden;
+  font: 750 19px/1 system-ui, sans-serif;
+}
+.db-launcher-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.db-launcher-pencil {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid var(--hub-border);
+  border-radius: 50%;
+  background: var(--hub-surface);
+  color: var(--hub-text);
+}
+.db-launcher-pencil svg {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 480px) {
+  body[data-hub-design='canvas'] #drawBoardLauncher {
+    bottom: calc(72px + max(16px, env(safe-area-inset-bottom)));
+  }
 }
 .draw-board-dialog:not([open]),
 .draw-board-dialog [hidden] {

@@ -22,9 +22,39 @@
   ];
 
   function install(adapter) {
-    let session;
+    const launcher = doc.createElement('button');
+    launcher.id = 'drawBoardLauncher';
+    launcher.type = 'button';
+    launcher.title = 'Draw Board';
+    launcher.setAttribute('aria-label', 'Draw Board');
+    launcher.setAttribute('aria-haspopup', 'dialog');
+    launcher.hidden = true;
+    launcher.innerHTML = `
+      <span class="db-launcher-logo" aria-hidden="true"></span>
+      <span class="db-launcher-pencil" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 5l4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15v5Z"/>
+        </svg>
+      </span>`;
+    const logo = launcher.firstElementChild;
+    let session, displayedLogo;
     const allowed = () =>
-      adapter.owner() && adapter.can() && !doc.body.classList.contains('hub-private');
+      adapter.owner() &&
+      adapter.can() &&
+      adapter.client()?.channel &&
+      !doc.body.matches('.hub-private, .hub-present');
+    function syncLauncher() {
+      const mark = allowed() && doc.querySelector('#hubHeader .hub-brand-mark');
+      const visual = mark ? mark.querySelector('[data-ea-icon]') || mark.querySelector('svg') : null;
+      if (visual !== displayedLogo) {
+        logo.replaceChildren(...(visual ? [visual.cloneNode(true)] : []));
+        displayedLogo = visual;
+      }
+      launcher.hidden = !visual;
+    }
+    launcher.addEventListener('click', () => open(false, launcher));
+    doc.body.append(launcher);
     function close(clearLink) {
       const old = session;
       session = null;
@@ -36,11 +66,10 @@
           root.location.pathname + root.location.search
         );
     }
-    function open(pad = false) {
-      if (!allowed() || !adapter.client()?.channel) return;
+    function open(pad, anchor) {
+      if (!allowed()) return;
       if (session) close(false);
       const owner = adapter.owner();
-      const anchor = doc.activeElement;
       const dialog = doc.createElement('dialog');
       dialog.className = 'draw-board-dialog';
       dialog.toggleAttribute('data-pad', pad);
@@ -60,6 +89,7 @@
             <p>Scan with your phone and use the same WorkHub account.</p>
             <label>Phone pad link <input data-db-link readonly></label>
             <button type="button" data-db="copy">Copy link</button>
+            <button type="button" data-db="pad">Open phone pad on this device</button>
           </div>
         </section>
         <div class="db-tools" role="toolbar" aria-label="Drawing tools">
@@ -704,7 +734,8 @@
           } catch {
             if (active()) $('[data-db-link]').select();
           }
-        } else if (action === 'peek') {
+        } else if (action === 'pad') open(true, anchor);
+        else if (action === 'peek') {
           preview = !preview;
           btn.setAttribute('aria-pressed', String(preview));
           repaint();
@@ -787,23 +818,14 @@
       });
       update();
     }
-    doc.addEventListener('click', event => {
-      const button = event.target.closest('[data-draw-open]');
-      if (button && adapter.active()) open(button.dataset.drawOpen === 'pad');
-    });
     function sync() {
+      syncLauncher();
       if (session && (!allowed() || adapter.owner() !== session.owner)) close(false);
-      if (!session && allowed() && root.location.hash === linkHash && adapter.client()?.channel)
-        open(true);
+      if (!session && allowed() && root.location.hash === linkHash) open(true, launcher);
     }
     root.addEventListener('hashchange', sync);
     root.addEventListener('pagehide', () => close(false));
-    return {
-      sync,
-      render:
-        () => `<section class="hub-card draw-board-entry"><h3>Draw Board</h3><p>Sketch with your mouse or use your phone as a live drawing pad.</p>
-        <div class="actions"><button type="button" class="primary" data-draw-open="board">Open board</button><button type="button" data-draw-open="pad">Open phone pad</button></div></section>`,
-    };
+    return { sync, syncLauncher };
   }
   root.WorkHubDrawBoard = { install };
 })(window);
