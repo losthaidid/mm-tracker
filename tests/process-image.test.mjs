@@ -85,3 +85,22 @@ test('review preserves multi-code references and joins a lettered connector pair
   assert.ok(model.edges.some(row=>row.from==='2'&&row.to==='5'));
   assert.deepEqual(I.review(model),[]);
 });
+
+test('high-resolution text-line recognition keeps references and codes separate from cleaned step titles', () => {
+  const boxes = Array.from({length:3}, (_,i)=>({x:40,y:80+i*65,w:84,h:42,type:'task'}));
+  const model = I.draftFromReadings({boxes,frame:{lanes:[{top:0,bottom:300}]},edges:[{source:0,target:1},{source:1,target:2}]}, {
+    name:'Receiving', lanes:['Wareh ouse/ Requestor'], notes:{}, labels:[],
+    steps:[
+      {text:'.25.7.020\nPostGoed Receipt\nFor Poduction\nT-Code:MIGO', confidence:96, precise:true},
+      {text:'F2.4.1.090\nApprovePO\nT-Code:ME28 /\nME29N', confidence:99, precise:true},
+      {text:'F2.5.13.020\nCekStockAwilbilit,\nT-Code: MBS2', confidence:93, precise:true},
+    ],
+  });
+  assert.deepEqual(model.steps.map(step=>[step.title,step.tcode]), [
+    ['Post Goods Receipt for Production','MIGO'], ['Approve PO','ME28 / ME29N'], ['Check Stock Availability','MB52'],
+  ]);
+  assert.ok(model.steps.every(step=>step.owner==='Warehouse / Requestor'));
+  assert.match(model.steps[0].notes,/25\.7\.020/);
+  assert.match(model.steps[2].recognizedText,/MBS2/);
+  assert.ok(model.steps[2].checks.length);
+});

@@ -247,6 +247,23 @@
   stroke: #346854;
   stroke-width: 2;
   cursor: crosshair;
+  opacity: 0;
+  pointer-events: none;
+}
+.audience-frame .pc-ports circle:focus-visible {
+  opacity: 1;
+}
+.audience-frame .pc-ports .pc-link-outline {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18px;
+  pointer-events: stroke;
+  cursor: crosshair;
+  touch-action: none;
+}
+.audience-frame .pc-ports .pc-link-outline:hover,
+.audience-frame .av-node[data-wire-target] .pc-link-outline {
+  stroke: #25836942;
 }
 .audience-frame .pc-ports circle:hover {
   fill: #fff4bc;

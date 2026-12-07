@@ -27,6 +27,7 @@
       editor = null,
       tool = 'move',
       linkFrom = '',
+      linkOrigin = null,
       selectedEdge = null;
     const live = () => a.live() && !!panel.isConnected;
     const model = () => draft || a.canvas.model();
@@ -510,7 +511,13 @@
       next.steps.push(s);
       if (source) {
         // connect now that both endpoints exist
-        if (!E.connections(source).includes(s.id)) E.connect(next, source.id, s.id);
+        if (!E.connections(source).includes(s.id))
+          E.connect(
+            next,
+            source.id,
+            s.id,
+            linkOrigin?.id === source.id ? { start: linkOrigin.anchor } : null
+          );
       }
       selected = '';
       node = s.id;
@@ -614,22 +621,6 @@
           event.target.querySelector('[data-pc-error]').textContent = err.message;
         }
       });
-    }
-    function targetAt(point, p, other) {
-      return p.steps
-        .filter(
-          s =>
-            s.id !== other &&
-            point.x >= s.x - 24 &&
-            point.x <= s.x + 234 &&
-            point.y >= s.y - 24 &&
-            point.y <= s.y + 124
-        )
-        .sort(
-          (a, b) =>
-            Math.hypot(point.x - a.x - 105, point.y - a.y - 50) -
-            Math.hypot(point.x - b.x - 105, point.y - b.y - 50)
-        )[0];
     }
     function connectionEditor(source = linkFrom || node || model().steps[0]?.id) {
       const p = a.canvas.model(),
@@ -794,7 +785,7 @@
         setTool('connect');
         linkFrom = node;
         notify(
-          'Click an outgoing point, then click several destinations. Or drag a point to another card. Choose a step type to add a linked step. Playback stays live.'
+          'Drag from any step outline to another. Or click outlines to link several destinations. Choose a step type to add a linked step.'
         );
         a.publish();
       }
@@ -1062,12 +1053,13 @@
         const point = position(e),
           markId = e.target.closest('[data-canvas-mark]')?.dataset.canvasMark,
           stepId = e.target.closest('[data-node]')?.dataset.node,
-          port = e.target.closest('[data-pc-port]');
+          port = e.target.closest('[data-pc-port]'),
+          outline = e.target.closest('[data-link-outline]');
         if (stepId && tool !== 'pen') {
           node = stepId;
           selectedEdge = null;
         }
-        if (tool === 'move' && !port) return;
+        if (tool === 'move' && !port && !outline) return;
         if (tool === 'laser') return;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -1103,15 +1095,21 @@
           original: copy(before),
         };
         if (
-          (port && ['move', 'select', 'connect'].includes(tool)) ||
+          ((port || outline) && ['move', 'select', 'connect'].includes(tool)) ||
           (tool === 'connect' && stepId)
         ) {
+          const source = before.steps.find(s => s.id === (port?.dataset.pcStep || stepId));
+          if (!source) return;
+          const direction = port?.dataset.pcPort || 'out';
           gesture = {
             ...state,
             kind: 'wire',
-            from: port?.dataset.pcStep || linkFrom || stepId,
-            direction: port?.dataset.pcPort || 'out',
-            startNode: stepId,
+            from: source.id,
+            direction,
+            anchor: port
+              ? { side: direction === 'out' ? 'right' : 'left', offset: 0.5 }
+              : A.nearestAnchor(source, point, 'svg'),
+            client: [e.clientX, e.clientY],
             moved: false,
           };
         } else if (tool === 'select' && markId) {
@@ -1233,10 +1231,16 @@
           point.y = A.clamp(point.y, 0, 8000);
           g.valid = true;
           if (key === 'start' || key === 'end') {
-            const target = targetAt(point, p, key === 'start' ? edge.to : edge.from);
-            if (target) {
-              edge[key] = A.nearestAnchor(target, point);
-              edge[key === 'start' ? 'from' : 'to'] = target.id;
+            const drop = A.connectionDrop(
+              p.steps,
+              point,
+              key === 'start' ? edge.to : edge.from,
+              null,
+              'svg'
+            );
+            if (drop) {
+              edge[key] = drop.anchor;
+              edge[key === 'start' ? 'from' : 'to'] = drop.step.id;
             } else {
               g.valid = false;
               notify('Drop the endpoint onto any edge of a step.');
@@ -1283,23 +1287,12 @@
           gesture.moved ||= Math.hypot(dx, dy) > 5;
           const path = host.querySelector('.pc-wire-preview'),
             from = gesture.before.steps.find(s => s.id === gesture.from);
-          if (path && from) {
+          if (path && from && gesture.moved) {
+            const drop = A.connectionDrop(gesture.before.steps, point, from.id, null, 'svg');
             path.removeAttribute('hidden');
-            path.setAttribute(
-              'd',
-              'M' +
-                (from.x + (gesture.direction === 'out' ? 210 : 0)) +
-                ',' +
-                (from.y + 50) +
-                ' Q' +
-                point.x +
-                ',' +
-                (from.y + 50) +
-                ' ' +
-                point.x +
-                ',' +
-                point.y
-            );
+            path.setAttribute('d', A.wirePreview(from, gesture.anchor, point, drop, 'svg'));
+            for (const card of host.querySelectorAll('[data-node]'))
+              card.toggleAttribute('data-wire-target', card.dataset.node === drop?.step.id);
           }
           return;
         }
@@ -1348,6 +1341,8 @@
     );
     function cancel() {
       host.querySelector('.pc-wire-preview')?.setAttribute('hidden', '');
+      for (const card of host.querySelectorAll('[data-wire-target]'))
+        card.removeAttribute('data-wire-target');
       dropPreview?.remove();
       dropPreview = null;
       if (gesture?.kind === 'marquee') nodes = new Set(gesture.base);
@@ -1404,41 +1399,47 @@
             return;
           }
           if (done.kind === 'wire') {
-            const element = stage.ownerDocument.elementFromPoint?.(e.clientX, e.clientY),
-              port = element?.closest('[data-pc-port]'),
-              target =
-                port?.dataset.pcStep ||
-                element?.closest('[data-node]')?.dataset.node ||
-                (!done.moved ? done.startNode : '');
-            const source = !done.moved && done.direction === 'in' ? linkFrom : done.from;
-            if (
-              target &&
-              target !== source &&
-              (!port || port.dataset.pcPort !== done.direction || !done.moved)
-            ) {
+            done.moved ||= Math.hypot(e.clientX - done.client[0], e.clientY - done.client[1]) > 5;
+            const element = stage.ownerDocument.elementFromPoint?.(e.clientX, e.clientY);
+            const hovered =
+              element?.closest('[data-pc-step]')?.dataset.pcStep ||
+              element?.closest('[data-node]')?.dataset.node;
+            const drop = done.moved
+              ? A.connectionDrop(done.before.steps, point, done.from, hovered, 'svg')
+              : null;
+            const target = drop?.step.id || hovered;
+            let sourceId, targetId, attachments;
+            if (!done.moved && linkFrom && linkFrom !== done.from) {
+              sourceId = linkFrom;
+              targetId = done.from;
+              attachments = {
+                start: linkOrigin?.id === sourceId ? linkOrigin.anchor : null,
+                end: done.anchor,
+              };
+            } else if (done.moved && target && target !== done.from) {
+              const outgoing = done.direction === 'out';
+              sourceId = outgoing ? done.from : target;
+              targetId = outgoing ? target : done.from;
+              attachments = outgoing
+                ? { start: done.anchor, end: drop?.anchor }
+                : { start: drop?.anchor, end: done.anchor };
+            }
+            if (sourceId && targetId) {
               const next = copy(done.before);
-              E.connect(
-                next,
-                done.direction === 'out' || !done.moved ? source : target,
-                done.direction === 'out' || !done.moved ? target : done.from
-              );
-              if (!source) throw Error('Choose an outgoing point first.');
+              E.connect(next, sourceId, targetId, attachments);
               commit(next, done.before);
-              linkFrom = done.direction === 'out' || !done.moved ? source : target;
+              linkFrom = sourceId;
+              linkOrigin = attachments.start && { id: sourceId, anchor: attachments.start };
               tool = 'connect';
               host.dataset.tool = 'connect';
-              notify(
-                'Connected · playback continues. Choose another destination, or a step type to add a linked step.'
-              );
+              notify('Connected. Choose another destination, or add a linked step.');
             } else if (done.direction === 'out') {
               linkFrom = done.from;
+              linkOrigin = { id: done.from, anchor: done.anchor };
               tool = 'connect';
               host.dataset.tool = 'connect';
-              notify(
-                'Starting point selected · click more destinations, or choose a step type to add a linked step.'
-              );
-            } else notify('Choose an outgoing point first, then this destination.');
-            host.querySelector('.pc-wire-preview')?.setAttribute('hidden', '');
+              notify('Starting point selected. Choose a destination outline or a step type.');
+            } else notify('Choose a starting step first.');
             a.publish();
             return;
           }
@@ -1486,6 +1487,8 @@
           a.publish();
         } finally {
           host.querySelector('.pc-wire-preview')?.setAttribute('hidden', '');
+          for (const card of host.querySelectorAll('[data-wire-target]'))
+            card.removeAttribute('data-wire-target');
           dropPreview?.remove();
           dropPreview = null;
           try {

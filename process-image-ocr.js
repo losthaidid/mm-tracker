@@ -50,7 +50,7 @@
     const pixels = new Uint8Array(source.width * source.height);
     for (let i = 0, j = 0; i < pixels.length; i++, j += 4)
       pixels[i] = (data[j] * 54 + data[j + 1] * 183 + data[j + 2] * 19) >>> 8;
-    return { source, pixels, width: source.width, height: source.height };
+    return { source, image, pixels, width: source.width, height: source.height };
   }
 
   function crop(raster, box, { rotate = false, cleanLine = false, zoom = 3 } = {}) {
@@ -138,10 +138,17 @@
     if (!layout.boxes.length)
       return { name: 'Imported flowchart', start: '', steps: [], edges: [] };
     progress('Loading text recognition…');
-    const T = await loadRuntime();
-    signal.throwIfAborted();
-    const worker = await startWorker(T, signal);
-    const stop = () => void worker.terminate().catch(() => {});
+    let advanced, worker;
+    try {
+      advanced = await root.WorkHubProcessImageText?.start(signal);
+    } catch {
+      signal.throwIfAborted();
+      progress('Loading standard text recognition…');
+    }
+    const stop = () => {
+      advanced?.stop();
+      void worker?.terminate().catch(() => {});
+    };
     let abort;
     const cancelled = new Promise((_, reject) => {
       abort = () => {
@@ -150,9 +157,26 @@
       };
       signal.addEventListener('abort', abort, { once: true });
     });
+    void cancelled.catch(() => {});
     async function recognize(box, options = {}) {
       if (!box) return { text: '', confidence: 0 };
       signal.throwIfAborted();
+      if (advanced) {
+        try {
+          const result = await advanced.recognize(raster, box, options);
+          if (!options.header || /[\p{L}]{3}/u.test(result.text)) return result;
+        } catch {
+          signal.throwIfAborted();
+          advanced.stop();
+          advanced = null;
+          progress('Loading standard text recognition…');
+        }
+      }
+      if (!worker) {
+        const runtime = await loadRuntime();
+        signal.throwIfAborted();
+        worker = await startWorker(runtime, signal);
+      }
       const { data } = await Promise.race([
         worker.recognize(crop(raster, box, options), {
           tessedit_pageseg_mode: String(options.mode || 6),
@@ -166,8 +190,11 @@
     try {
       const readings = { name: '', lanes: [], steps: [], notes: {}, labels: [] };
       if (layout.frame.title)
-        readings.name = (await recognize(layout.frame.title, { mode: 7 })).text
+        readings.name = (await recognize(layout.frame.title, { mode: 7, header: true })).text
           .replace(/^[•*·+]+\s*/, '')
+          .split('\n')
+          .filter(line => /[\p{L}]{3}/u.test(line))
+          .join(' ')
           .slice(0, 200);
       for (const lane of layout.frame.lanes) {
         let title = await recognize(lane, { rotate: true, mode: 7 });
@@ -190,7 +217,11 @@
               h: Math.max(6, Math.min(...box.nested.map(child => child.y)) - box.y - 1),
             }
           : box;
-        let result = await recognize(region, { zoom: small ? 5 : 4, mode: small ? 10 : 6 });
+        let result = await recognize(region, {
+          zoom: small ? 5 : 4,
+          mode: small ? 10 : 6,
+          step: true,
+        });
         if (small && !/^[A-Z]\d?$/.test(result.text) && Math.abs(box.w / box.h - 1) <= 0.35) {
           const inner = {
             x: box.x + box.w * 0.2,
@@ -209,7 +240,7 @@
           !box.nested &&
           box.type === 'task' &&
           box.h >= 32 &&
-          !/\b(?:MIGO|MB[0-9]+|ME\d{2}[A-Z]?)\b/.test(result.text)
+          !/\b(?:MIGO|MB[0-9S]+|ME\d{2}[A-Z]?|T\s*[-–.]?\s*c[oa][df]e)\b/i.test(result.text)
         ) {
           const bottom = Math.min(18, Math.floor(box.h * 0.36));
           const footer = await recognize(
@@ -222,8 +253,11 @@
         if (box.nested) {
           const notes = [];
           for (const child of box.nested) {
-            const sample = await recognize(child, { zoom: 4 });
-            if (sample.text) notes.push(sample.text.replace(/\n/g, ' '));
+            const sample = await recognize(child, { zoom: 4, step: true });
+            if (sample.text)
+              notes.push(
+                sample.precise ? E.groupNote(sample.text) : sample.text.replace(/\n/g, ' ')
+              );
           }
           readings.notes[index] = notes;
         }

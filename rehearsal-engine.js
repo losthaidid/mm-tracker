@@ -218,7 +218,7 @@
         throw Error('Check the arrow or pen points.');
     }
   }
-  function connect(p, from, to) {
+  function connect(p, from, to, attachments) {
     const a = p.steps.find(s => s.id === from),
       b = p.steps.find(s => s.id === to);
     if (!a || !b || from === to) throw Error('Connect two different existing steps.');
@@ -232,6 +232,14 @@
       a.alternatives = (a.alternatives || []).concat(to);
     } else if (!a.next) a.next = to;
     else a.alternatives = (a.alternatives || []).concat(to);
+    if (attachments?.start || attachments?.end) {
+      const edge = connector(p, from, to);
+      setConnector(p, {
+        ...edge,
+        start: attachments.start || edge.start,
+        end: attachments.end || edge.end,
+      });
+    }
   }
   function removeStep(p, id) {
     const removed = p.steps.find(s => s.id === id);

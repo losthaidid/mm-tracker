@@ -103,6 +103,7 @@
           ${input('owner', 'Swimlane / responsible team', 120)}${input('tcode', 'Transaction codes', 80)}
         </div>
         <label>Step notes and references<textarea data-pi-step-field="notes" maxlength="1200" rows="3">${escape(row.notes)}</textarea></label>
+        ${row.recognizedText ? `<details class="pi-ocr-text"><summary>Recognized source text</summary><pre>${escape(row.recognizedText)}</pre></details>` : ''}
         <div class="pi-step-heading"><h4>Outgoing arrows</h4><button type="button" class="small" data-pi-act="add-edge" ${run.model.steps.length < 2 || outgoing.length >= 6 ? 'disabled' : ''}>Add arrow</button></div>
         ${outgoing
           .map(

@@ -158,7 +158,7 @@
         if (a && b) {
           const f = Math.max(0, Math.min(1, (phase - 0.5) * 2)),
             edge = data.edges.find(e => e.from === a.id && e.to === b.id),
-            point = root.WorkHubProcessCanvasArt.linkGeometry(a, b, edge).point(f),
+            point = root.WorkHubProcessCanvasArt.linkGeometry(a, b, edge, 'svg').point(f),
             { x, y } = point;
           token.setAttribute('transform', `translate(${x},${y})`);
         }
@@ -226,7 +226,7 @@
               const a = map.get(e.from),
                 b = map.get(e.to);
               if (!a || !b) return '';
-              const geometry = root.WorkHubProcessCanvasArt.linkGeometry(a, b, e),
+              const geometry = root.WorkHubProcessCanvasArt.linkGeometry(a, b, e, 'svg'),
                 middle = geometry.point(0.5);
               return `<g class="av-edge" data-from="${esc(e.from)}" data-to="${esc(e.to)}"><path d="${geometry.path}"/><text x="${middle.x}" y="${middle.y - 12}">${esc(e.label)}</text></g>`;
             })
@@ -288,6 +288,7 @@
             const ports = document.createElementNS('http://www.w3.org/2000/svg', 'g');
             ports.setAttribute('class', 'pc-ports');
             ports.innerHTML =
+              `<path class="pc-link-outline" data-link-outline="${esc(n.dataset.node)}" d="${root.WorkHubProcessCanvasArt.outlinePath(step, 'svg')}" aria-hidden="true"/>` +
               '<circle data-pc-port="in" data-pc-step="' +
               esc(n.dataset.node) +
               '" cx="0" cy="50" r="9"/><circle data-pc-port="out" data-pc-step="' +
@@ -312,7 +313,7 @@
           const layout = data.edges.find(
               e => e.from === edge.dataset.from && e.to === edge.dataset.to
             ),
-            geometry = root.WorkHubProcessCanvasArt.linkGeometry(a, b, layout);
+            geometry = root.WorkHubProcessCanvasArt.linkGeometry(a, b, layout, 'svg');
           edge.querySelector('path').setAttribute('d', geometry.path);
           edge.dataset.selected = String(
             !!options.interactive &&
@@ -334,7 +335,8 @@
                   data,
                   data.edges.find(
                     e => e.from === options.selectedEdge.from && e.to === options.selectedEdge.to
-                  )
+                  ),
+                  'svg'
                 )
               : '';
 

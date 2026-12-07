@@ -23,35 +23,109 @@
       h: Math.max(...ys) - Math.min(...ys),
     };
   }
-  function anchor(step, value = { side: 'right', offset: 0.5 }) {
-    const t = clamp(value.offset, 0, 1);
-    return value.side === 'left'
-      ? { x: step.x, y: step.y + t * 100, nx: -1, ny: 0 }
-      : value.side === 'top'
-        ? { x: step.x + t * 210, y: step.y, nx: 0, ny: -1 }
-        : value.side === 'bottom'
-          ? { x: step.x + t * 210, y: step.y + 100, nx: 0, ny: 1 }
-          : { x: step.x + 210, y: step.y + t * 100, nx: 1, ny: 0 };
+  const cardWidth = 210,
+    cardHeight = 100,
+    quarter = Math.PI / 4;
+  const sides = {
+    top: { horizontal: true, fixed: 0, angle: -2, corners: [0, 1], turn: 1 },
+    right: { horizontal: false, fixed: cardWidth, angle: 0, corners: [1, 2], turn: 1 },
+    bottom: { horizontal: true, fixed: cardHeight, angle: 2, corners: [3, 2], turn: -1 },
+    left: { horizontal: false, fixed: 0, angle: 4, corners: [0, 3], turn: -1 },
+  };
+  function cardRadii(step, surface) {
+    if (!step.type) return [0, 0, 0, 0];
+    if (surface === 'svg') return Array(4).fill(step.type === 'decision' ? 28 : 12);
+    return step.type === 'document' ? [6, 22, 6, 6] : [17, 17, 17, 17];
   }
-  function nearestAnchor(step, point) {
-    const x = clamp((point.x - step.x) / 210, 0, 1),
-      y = clamp((point.y - step.y) / 100, 0, 1);
-    return [
-      { side: 'top', offset: x },
-      { side: 'right', offset: y },
-      { side: 'bottom', offset: x },
-      { side: 'left', offset: y },
-    ].sort((a, b) => {
-      const pa = anchor(step, a),
-        pb = anchor(step, b);
-      return (
-        Math.hypot(pa.x - point.x, pa.y - point.y) - Math.hypot(pb.x - point.x, pb.y - point.y)
-      );
-    })[0];
+  function sideOutline(step, side, surface) {
+    const { horizontal, fixed, angle, corners, turn } = sides[side];
+    const length = horizontal ? cardWidth : cardHeight;
+    const radii = cardRadii(step, surface);
+    const arcs = corners.map((index, end) => {
+      const radius = radii[index];
+      const x = index === 0 || index === 3 ? radius : cardWidth - radius;
+      const y = index < 2 ? radius : cardHeight - radius;
+      const a = (angle - (end ? 0 : turn)) * quarter;
+      return { radius, x, y, a, turn, start: end ? length - radius : 0 };
+    });
+    return { horizontal, fixed, angle, length, arcs };
   }
-  function linkGeometry(a, b, edge = {}) {
-    const start = anchor(a, edge.start),
-      end = anchor(b, edge.end || { side: 'left', offset: 0.5 }),
+  function anchor(step, value = { side: 'right', offset: 0.5 }, surface) {
+    const side = sideOutline(step, value.side, surface);
+    const t = clamp(value.offset, 0, 1) * side.length;
+    const arc = side.arcs.find(arc => arc.radius && t >= arc.start && t <= arc.start + arc.radius);
+    if (arc) {
+      const angle = arc.a + ((t - arc.start) / arc.radius) * arc.turn * quarter;
+      const nx = Math.cos(angle),
+        ny = Math.sin(angle);
+      return { x: step.x + arc.x + nx * arc.radius, y: step.y + arc.y + ny * arc.radius, nx, ny };
+    }
+    return {
+      x: step.x + (side.horizontal ? t : side.fixed),
+      y: step.y + (side.horizontal ? side.fixed : t),
+      nx: side.horizontal ? 0 : side.fixed ? 1 : -1,
+      ny: side.horizontal ? (side.fixed ? 1 : -1) : 0,
+    };
+  }
+  function nearestAnchor(step, point, surface) {
+    const x = point.x - step.x,
+      y = point.y - step.y;
+    let best,
+      distance = Infinity;
+    for (const side of Object.keys(sides)) {
+      const outline = sideOutline(step, side, surface);
+      const { horizontal, length, arcs } = outline;
+      const measures = [clamp(horizontal ? x : y, arcs[0].radius, length - arcs[1].radius)];
+      for (const arc of arcs)
+        if (arc.radius) {
+          const delta = Math.atan2(y - arc.y, x - arc.x) - arc.a;
+          const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+          measures.push(arc.start + arc.radius * clamp(turn / (arc.turn * quarter), 0, 1));
+        }
+      for (const measure of measures) {
+        const value = { side, offset: measure / length };
+        const p = anchor(step, value, surface);
+        const d = Math.hypot(p.x - point.x, p.y - point.y);
+        if (d < distance) {
+          best = value;
+          distance = d;
+        }
+      }
+    }
+    return best;
+  }
+  function connectionDrop(steps, point, other, preferred, surface) {
+    if (!point) return null;
+    const nearby = steps.filter(
+      s =>
+        s.id !== other &&
+        point.x >= s.x - 24 &&
+        point.x <= s.x + 234 &&
+        point.y >= s.y - 24 &&
+        point.y <= s.y + 124
+    );
+    const step =
+      nearby.find(s => s.id === preferred) ||
+      nearby.sort(
+        (a, b) =>
+          Math.hypot(point.x - a.x - 105, point.y - a.y - 50) -
+          Math.hypot(point.x - b.x - 105, point.y - b.y - 50)
+      )[0];
+    return step ? { step, anchor: nearestAnchor(step, point, surface) } : null;
+  }
+  function wirePreview(origin, fixed, point, drop, surface) {
+    const a = anchor(origin, fixed, surface);
+    const b = drop ? anchor(drop.step, drop.anchor, surface) : point;
+    const length = clamp(Math.hypot(a.x - b.x, a.y - b.y) * 0.48, 35, 120);
+    return `M${a.x},${a.y} C${a.x + a.nx * length},${a.y + a.ny * length} ${b.x + (b.nx || 0) * length},${b.y + (b.ny || 0) * length} ${b.x},${b.y}`;
+  }
+  function outlinePath(step, surface) {
+    const [tl, tr, br, bl] = cardRadii(step, surface);
+    return `M${tl} 0 H${cardWidth - tr} A${tr} ${tr} 0 0 1 ${cardWidth} ${tr} V${cardHeight - br} A${br} ${br} 0 0 1 ${cardWidth - br} ${cardHeight} H${bl} A${bl} ${bl} 0 0 1 0 ${cardHeight - bl} V${tl} A${tl} ${tl} 0 0 1 ${tl} 0 Z`;
+  }
+  function linkGeometry(a, b, edge = {}, surface) {
+    const start = anchor(a, edge.start, surface),
+      end = anchor(b, edge.end || { side: 'left', offset: 0.5 }, surface),
       via = edge.via || [],
       segments = [],
       points = [start, ...via, end];
@@ -74,7 +148,10 @@
           continue;
         }
         // A dogleg leaves each bend without retracing the incoming leg.
-        const horizontal = i === route.length - 2 ? !end.nx : !!start.nx,
+        const horizontal =
+            i === route.length - 2
+              ? Math.abs(end.ny) > Math.abs(end.nx)
+              : Math.abs(start.nx) >= Math.abs(start.ny),
           mid = horizontal ? (prev.x + next.x) / 2 : (prev.y + next.y) / 2,
           first = horizontal ? { x: mid, y: prev.y } : { x: prev.x, y: mid },
           second = horizontal ? { x: mid, y: next.y } : { x: next.x, y: mid };
@@ -160,12 +237,12 @@
       },
     };
   }
-  function linkHandles(p, edge) {
+  function linkHandles(p, edge, surface) {
     if (!edge) return '';
     const a = p.steps.find(s => s.id === edge.from),
       b = p.steps.find(s => s.id === edge.to);
     if (!a || !b) return '';
-    const route = linkGeometry(a, b, edge),
+    const route = linkGeometry(a, b, edge, surface),
       handles = [
         ['start', route.start],
         ['end', route.end],
@@ -472,6 +549,9 @@
   }
   root.WorkHubProcessCanvasArt = {
     anchor,
+    connectionDrop,
+    wirePreview,
+    outlinePath,
     nearestAnchor,
     linkGeometry,
     linkHandles,

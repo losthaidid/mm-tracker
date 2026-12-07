@@ -152,6 +152,14 @@
 .pi-image-dialog .pi-import-finish {
   margin-top: 10px;
 }
+.pi-image-dialog .pi-ocr-text {
+  margin: 4px 0 10px;
+  font-size: 0.82rem;
+}
+.pi-image-dialog .pi-ocr-text pre {
+  white-space: pre-wrap;
+  margin: 4px 0 0;
+}
 @media (max-width: 730px) {
   .pi-image-dialog .pi-import-body {
     grid-template-columns: 1fr;

@@ -9,6 +9,7 @@
       );
   const ICONS = E.TYPE_ICONS;
   function install(a) {
+    const A = root.WorkHubProcessCanvasArt;
     const videoJobs = root.WorkHubProcessVideoJobs?.install(a);
     let selection = new Set(),
       selectionMode = false,
@@ -65,6 +66,7 @@
       branchVisits = Object.create(null),
       routePreview = Object.create(null),
       linkFrom = '',
+      linkOrigin = null,
       linkDrop = null,
       wire = null,
       linkMessage = '',
@@ -565,9 +567,10 @@
         ?.setAttribute('aria-pressed', String(!!linkFrom));
       syncPanels();
     }
-    function startLink(id, point = null) {
+    function startLink(id, point = null, anchor = null) {
       if (!model().steps.some(s => s.id === id)) return;
       linkFrom = id;
+      linkOrigin = anchor && { id, anchor };
       linkDrop = point;
       linkMessage = '';
       followCamera = false;
@@ -663,7 +666,7 @@
       if ((root.scrollX || 0) !== held.x || (root.scrollY || 0) !== held.y)
         root.scrollTo?.({ left: held.x, top: held.y, behavior: 'instant' });
     }
-    function connectSteps(from, to, expected = null) {
+    function connectSteps(from, to, expected = null, attachments = null) {
       guard(owner);
       if (expected && JSON.stringify(model()) !== JSON.stringify(expected))
         throw Error('The process changed. Start the connection again.');
@@ -679,8 +682,10 @@
         syncLinkTools();
         return;
       }
-      const ok = saveMutation(row => E.connect(row, from, to));
+      const layout = attachments || (linkOrigin?.id === from ? { start: linkOrigin.anchor } : null);
+      const ok = saveMutation(row => E.connect(row, from, to, layout));
       if (ok !== false) {
+        if (layout?.start) linkOrigin = { id: from, anchor: layout.start };
         linkMessage =
           'Connected ' +
           source.title +
@@ -805,22 +810,6 @@
           : 'Links deleted. Both steps are kept. Undo can restore them.'
       );
     }
-    function connectionTarget(point, p, other) {
-      return p.steps
-        .filter(
-          s =>
-            s.id !== other &&
-            point.x >= s.x - 24 &&
-            point.x <= s.x + 234 &&
-            point.y >= s.y - 24 &&
-            point.y <= s.y + 124
-        )
-        .sort(
-          (a, b) =>
-            Math.hypot(point.x - a.x - 105, point.y - a.y - 50) -
-            Math.hypot(point.x - b.x - 105, point.y - b.y - 50)
-        )[0];
-    }
     function drawConnectionGesture(event) {
       const g = linkGesture,
         point = boardPoint(event),
@@ -838,11 +827,11 @@
       point.y = A.clamp(point.y, 0, 8000);
       let valid = true;
       if (key === 'start' || key === 'end') {
-        const target = connectionTarget(point, p, key === 'start' ? edge.to : edge.from);
-        g.target = target?.id || '';
-        if (target) {
-          edge[key] = A.nearestAnchor(target, point);
-          edge[key === 'start' ? 'from' : 'to'] = target.id;
+        const drop = A.connectionDrop(p.steps, point, key === 'start' ? edge.to : edge.from);
+        g.target = drop?.step.id || '';
+        if (drop) {
+          edge[key] = drop.anchor;
+          edge[key === 'start' ? 'from' : 'to'] = drop.step.id;
         } else {
           valid = false;
           const fake = { id: '__pointer__', x: point.x, y: point.y };
@@ -868,13 +857,21 @@
           path.setAttribute('d', A.linkGeometry(source, target, edge).path);
       renderLinkHandles({ model: p, edge });
     }
+    function clearWirePreview() {
+      document.querySelector('#rehearsalBoard .ph-wire-preview')?.setAttribute('hidden', '');
+      for (const node of document.querySelectorAll('#rehearsalBoard [data-wire-target]'))
+        node.removeAttribute('data-wire-target');
+    }
     function linkPorts(step) {
-      return ['in', 'out']
-        .map(
-          direction =>
-            `<button type="button" class="ph-link-port ph-link-port-${direction}" data-rehearsal="link-port" data-pc-port="${direction}" data-pc-step="${esc(step.id)}" aria-label="${direction === 'out' ? 'Start links from ' : 'Link to '}${esc(step.title)}"${direction === 'out' ? ` aria-pressed="${linkFrom === step.id}"` : ''}><span aria-hidden="true">${direction === 'out' ? '＋' : '●'}</span></button>`
-        )
-        .join('');
+      return (
+        `<svg class="ph-link-outline" viewBox="0 0 210 100" aria-hidden="true"><path data-link-outline="${esc(step.id)}" d="${A.outlinePath(step)}"/></svg>` +
+        ['in', 'out']
+          .map(
+            direction =>
+              `<button type="button" class="ph-link-port ph-link-port-${direction}" data-rehearsal="link-port" data-pc-port="${direction}" data-pc-step="${esc(step.id)}" aria-label="${direction === 'out' ? 'Start links from ' : 'Link to '}${esc(step.title)}"${direction === 'out' ? ` aria-pressed="${linkFrom === step.id}"` : ''}><span aria-hidden="true">${direction === 'out' ? '＋' : '●'}</span></button>`
+          )
+          .join('')
+      );
     }
     function graph(p) {
       if (selectionProcess !== p.id) {
@@ -1282,7 +1279,13 @@
       editorSnapshot = null;
       saveMutation(row => {
         row.steps.push(s);
-        if (source) E.connect(row, source.id, s.id);
+        if (source)
+          E.connect(
+            row,
+            source.id,
+            s.id,
+            linkOrigin?.id === source.id ? { start: linkOrigin.anchor } : null
+          );
         if (!row.startId) row.startId = s.id;
       });
       stepEditor(s.id);
@@ -2367,7 +2370,7 @@
         if (Date.now() < suppressClick) return;
         if (el.dataset.pcPort === 'out') startLink(el.dataset.pcStep);
         else if (linkFrom) connectSteps(linkFrom, el.dataset.pcStep);
-        else a.tell('Choose a right-hand connection point first.');
+        else a.tell('Choose a starting step first.');
         return;
       }
       if (action === 'connect-selected') {
@@ -2777,10 +2780,11 @@
         }
         return;
       }
-      const port = event.target.closest?.('#rehearsalBoard [data-pc-port]');
+      const port = event.target.closest?.('#rehearsalBoard [data-pc-port]'),
+        outline = event.target.closest?.('#rehearsalBoard [data-link-outline]');
       if (
         view &&
-        !port &&
+        (spacePan || (!port && !outline)) &&
         !event.target.closest('.rehearsal-edge,.ph-edge-hit') &&
         event.isPrimary !== false &&
         (event.button === 1 || (event.button === 0 && (spacePan || (!selectionMode && !card))))
@@ -2803,11 +2807,27 @@
         view.focus({ preventScroll: true });
         return;
       }
-      if (view && port && event.button === 0 && mode !== 'present') {
+      if (view && (outline || port) && !spacePan && event.button === 0 && mode !== 'present') {
         event.preventDefault();
+        if (editing) {
+          a.tell('Save or cancel step details before linking steps.');
+          return;
+        }
+        const source = model().steps.find(
+          s => s.id === (outline?.dataset.linkOutline || port?.dataset.pcStep)
+        );
+        if (!source) return;
+        const direction = port?.dataset.pcPort || 'out';
+        const point = boardPoint(event);
+        followCamera = false;
         wire = {
-          from: port.dataset.pcStep,
-          direction: port.dataset.pcPort,
+          from: source.id,
+          direction,
+          anchor:
+            outline && point
+              ? A.nearestAnchor(source, point)
+              : { side: direction === 'out' ? 'right' : 'left', offset: 0.5 },
+          outline: !!outline,
           owner,
           process: model().id,
           expected: E.copy(model()),
@@ -2952,12 +2972,11 @@
         wire.moved ||= Math.hypot(event.clientX - wire.x, event.clientY - wire.y) > 5;
         if (wire.moved) {
           path.removeAttribute('hidden');
-          const x = source.x + (wire.direction === 'out' ? 210 : 0),
-            y = source.y + 50;
-          path.setAttribute(
-            'd',
-            `M${x},${y} C${x + (wire.direction === 'out' ? 90 : -90)},${y} ${point.x},${point.y} ${point.x},${point.y}`
-          );
+          const drop = A.connectionDrop(model().steps, point, source.id);
+          path.setAttribute('d', A.wirePreview(source, wire.anchor, point, drop));
+          for (const node of $('rehearsalBoard').querySelectorAll('[data-node]')) {
+            node.toggleAttribute('data-wire-target', node.dataset.node === drop?.step.id);
+          }
         }
         return;
       }
@@ -3106,26 +3125,37 @@
         const done = wire;
         wire = null;
         suppressClick = Date.now() + 400;
-        document.querySelector('#rehearsalBoard .ph-wire-preview')?.setAttribute('hidden', '');
+        clearWirePreview();
         if (done.owner !== a.owner() || done.process !== model().id) return;
         try {
           if (!done.moved) {
-            if (done.direction === 'out') startLink(done.from);
+            if (done.outline && linkFrom && linkFrom !== done.from) {
+              connectSteps(linkFrom, done.from, done.expected, {
+                start: linkOrigin?.id === linkFrom ? linkOrigin.anchor : null,
+                end: done.anchor,
+              });
+            } else if (done.direction === 'out') startLink(done.from, null, done.anchor);
             else if (linkFrom) connectSteps(linkFrom, done.from, done.expected);
           } else {
             const element =
                 document.elementFromPoint?.(event.clientX, event.clientY) || event.target,
-              destination =
+              hovered =
                 element?.closest('[data-pc-step]')?.dataset.pcStep ||
                 element?.closest('[data-node]')?.dataset.node;
+            const point = boardPoint(event);
+            const drop = A.connectionDrop(model().steps, point, done.from, hovered);
+            const destination = drop?.step.id || hovered;
             if (destination && destination !== done.from)
               connectSteps(
                 done.direction === 'out' ? done.from : destination,
                 done.direction === 'out' ? destination : done.from,
-                done.expected
+                done.expected,
+                done.direction === 'out'
+                  ? { start: done.anchor, end: drop?.anchor }
+                  : { start: drop?.anchor, end: done.anchor }
               );
             else if (done.direction === 'out') {
-              startLink(done.from, boardPoint(event));
+              startLink(done.from, point, done.anchor);
               linkMessage = 'Choose a new step type, then Add linked step to place it here.';
               syncLinkTools();
             }
@@ -3191,7 +3221,7 @@
         pan = null;
       }
       wire = null;
-      document.querySelector('#rehearsalBoard .ph-wire-preview')?.setAttribute('hidden', '');
+      clearWirePreview();
       if (marquee) {
         selection = new Set(marquee.base);
         marquee.element.remove();
@@ -3413,7 +3443,7 @@
           wire = null;
           linkFrom = '';
           linkDrop = null;
-          document.querySelector('#rehearsalBoard .ph-wire-preview')?.setAttribute('hidden', '');
+          clearWirePreview();
           syncLinkTools();
           return;
         }

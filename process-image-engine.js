@@ -563,6 +563,132 @@
     };
   }
 
+  // Common SAP step wording provides a conservative spelling suggestion for degraded diagram text.
+  const workflowLabels = [
+    'Post Goods Receipt for Production',
+    'Post Goods Receipt',
+    'GR Correct?',
+    'GI Correct?',
+    'TP Correct?',
+    'Post Cancellation of GR',
+    'Post Cancellation of GI',
+    'Post Cancellation of TP',
+    'Post Cancellation of Stock Transfer',
+    'Stock Transfer to Another Storage Location',
+    'Stock Transfer Correct?',
+    'Transfer Material to Material',
+    'Create PO Return',
+    'Approve PO',
+    'Delete PO',
+    'Print PO',
+    'Receive PO Document',
+    'Amend or Delete?',
+    'Stock Cannot Be Used After Checking or Inspection',
+    'Invoice Has Been Created?',
+    'Invoice Created?',
+    'Create Return Delivery',
+    'Cancel Return Delivery',
+    'Return Correct?',
+    'Goods Issue Return to Vendor',
+    'Arrange Goods to Be Sent Back to Supplier or Vendor',
+    'Fill in Request Form to Issue Stock',
+    'Check Stock Availability',
+    'Stock Available?',
+    'Project Stock?',
+    'Type of Goods Issue?',
+    'Write-Off / Cost Center?',
+    'Fill in Request Form to Write Off',
+    'Post Goods Issue to Reservation',
+    'Cancel Goods Issue to Reservation',
+    'Post Goods Issue to Cost Center',
+    'Post Goods Issue Cancellation to Cost Center',
+    'Post Goods Issue for Write-Off',
+    'Post Goods Issue Cancellation for Write-Off',
+    'Post Goods Issue to Asset',
+    'Asset Master Data Maintenance',
+    'Procurement Process',
+    'Procurement for Non-Trade Stock Material',
+    'Procurement for Local or Import Trade Stock Process',
+    'Procurement for Local or Import Non-Trade Stock Process',
+    'Procurement for Local Project Non-Trade Stock Process',
+    'Procurement for Asset',
+    'Procurement for Local or Import Trade Direct Charge Out',
+  ];
+  const simplified = value => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  function editDistance(a, b) {
+    let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let row = 1; row <= a.length; row++) {
+      const next = [row];
+      for (let col = 1; col <= b.length; col++)
+        next.push(
+          Math.min(
+            next[col - 1] + 1,
+            previous[col] + 1,
+            previous[col - 1] + Number(a[row - 1] !== b[col - 1])
+          )
+        );
+      previous = next;
+    }
+    return previous[b.length];
+  }
+  function clarifyTitle(value, type) {
+    const spaced = value
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/([A-Z]{2})([A-Z][a-z])/g, '$1 $2');
+    let key = simplified(spaced).replace(/^3(?=[a-z]{2})/, 's');
+    if (type === 'decision' && /[17]$/.test(key)) key = key.slice(0, -1);
+    if (key.length < 7 || key.length > 80 || /\d/.test(key)) return spaced;
+    const matches = workflowLabels
+      .filter(label => (type === 'decision') === label.endsWith('?'))
+      .map(label => ({ label, distance: editDistance(key, simplified(label)) }))
+      .sort((a, b) => a.distance - b.distance);
+    const [first, second] = matches;
+    if (
+      first.distance === 0 ||
+      (first.distance < second.distance &&
+        first.distance <=
+          Math.floor(
+            key.length >= 12
+              ? Math.max(key.length, simplified(first.label).length) * 0.33
+              : key.length * 0.25
+          ))
+    )
+      return first.label;
+    return spaced.replace(/\bCollec\s*teggs\b/gi, 'Collect eggs');
+  }
+  const laneLabels = [
+    'Farm Operation',
+    'Hatchery',
+    'Procurement Department',
+    'Vendor',
+    'Warehouse / Requestor',
+    'Approver',
+    'Account',
+    'Accounting',
+    'Finance',
+    'Production',
+    'Quality Control',
+    'Inventory',
+    'Project Team',
+  ];
+  function clarifyLane(value = '') {
+    const key = simplified(value);
+    if (!key) return '';
+    const [first, second] = laneLabels
+      .map(label => ({ label, distance: editDistance(key, simplified(label)) }))
+      .sort((a, b) => a.distance - b.distance);
+    return first.distance < second.distance &&
+      first.distance <= Math.max(1, Math.floor(key.length * 0.2))
+      ? first.label
+      : value;
+  }
+  function groupNote(text) {
+    const line = text.replace(/\s+/g, ' ').trim();
+    const reference = /\s*([([{]\s*F\s*[\d.]+\s*[)\]}])$/i.exec(line);
+    const title = clarifyTitle(reference ? line.slice(0, reference.index) : line, 'group');
+    return reference ? title + ' ' + reference[1] : title;
+  }
+
   function readStep(box, result, id, owner, notes) {
     const cleaned = result.text
       .trim()
@@ -575,10 +701,12 @@
     const transactionCodes = [],
       titleParts = [],
       stepNotes = [...notes];
-    for (const line of cleaned) {
-      const ref = /^(?:[^\p{L}\p{N}]*)([A-Z£][. ]?\s*\d{1,3}(?:\s*\.\s*\d{1,4}){2,})\b\s*/iu.exec(
-        line
-      );
+    for (let [index, line] of cleaned.entries()) {
+      const ref =
+        index === 0 &&
+        /^[^\p{L}\p{N}]*([Ff£]?[. ]?\s*[0-9ILSO]{1,4}(?:\s*\.\s*[0-9ILSO]{1,5}){1,5})(?=$|\s|\p{L})\s*/u.exec(
+          line
+        );
       const code =
         /\b(?:[tfi]\s*[-–]?[\s.]*c[oa][df][eo]|c[oa]d[eo]|cafe|tiede|transaction\s+code)\s*[:;.\-–]*\s*(.*)$/i.exec(
           line
@@ -592,8 +720,17 @@
         if (code?.index) titleParts.push(line.slice(0, code.index).trim());
         transactionCodes.push(...(raw.toUpperCase().match(/[A-Z][A-Z0-9]{2,14}/g) || []));
         codeContinues = !raw || /[/-]\s*$/.test(raw);
-      } else if (/\b(?:movement type|mvt\b|s\s*loc|storage location)\b/i.test(line)) {
-        stepNotes.push(line);
+      } else if (
+        /\b(?:mov(?:em|ern)ent\s*type|m[vw]t?\s*[:.]?\s*\d{3}|s\s*loc|storage location)\b/i.test(
+          line
+        )
+      ) {
+        stepNotes.push(
+          line.replace(
+            /^\(?(?:mov(?:em|ern)ent\s*type|m[vw]t?)\s*[:.]?\s*(\d{3})\)?\s*$/i,
+            'Movement type $1'
+          )
+        );
         codeContinues = false;
       } else {
         titleParts.push(line);
@@ -602,16 +739,20 @@
     }
     const recognizedCode = result.footer
       ?.toUpperCase()
-      .match(/\b(?:M[I1L]?G[O0]|M[S5]B[0-9]|ME\d{2}[A-Z]?)\b/g);
+      .match(/\b(?:M[I1L]{0,2}G[O0]|MB[0-9S][0-9]|ME\d{2}[A-Z]?)\b/g);
     if (recognizedCode?.length) transactionCodes.push(...recognizedCode);
     const tcode = [
       ...new Set(
         transactionCodes.map(token => {
+          if (token === 'MBS2') {
+            corrected = true;
+            return 'MB52';
+          }
           if (/^ME[0-9IL]{2}[A-Z]$/.test(token) && /[IL]/.test(token.slice(2, 4))) {
             corrected = true;
             return token.slice(0, 2) + token.slice(2, 4).replace(/[IL]/g, '1') + token.slice(4);
           }
-          if (!/^M[I1L]?G[O0]$/.test(token) || token === 'MIGO') return token;
+          if (!/^M[I1L]{0,2}G[O0]$/.test(token) || token === 'MIGO') return token;
           corrected = true;
           return 'MIGO';
         })
@@ -619,7 +760,8 @@
     ]
       .join(' / ')
       .slice(0, 80);
-    let title = titleParts.join(' ').replace(/\s+/g, ' ').slice(0, 200);
+    const rawTitle = titleParts.join(' ').replace(/\s+/g, ' ').slice(0, 200);
+    let title = result.precise ? clarifyTitle(rawTitle, box.type) : rawTitle;
     if (box.w / box.h > 1.7 && box.h < 31 && /^(?:£nd|nd)$/i.test(title)) {
       title = 'End';
       corrected = true;
@@ -628,7 +770,8 @@
       id,
       box,
       title: title || 'Step ' + id,
-      owner: owner || '',
+      owner: clarifyLane(owner),
+      recognizedText: result.text.slice(0, 1400),
       tcode,
       type: /^(?:end|finish|stop|complete)[.!]?$/i.test(title)
         ? 'result'
@@ -640,7 +783,11 @@
         .join('\n')
         .slice(0, 1200),
       checks: [
-        (!title || result.confidence < 75) && 'Check the text against the image.',
+        (!title || result.confidence < (result.precise ? 88 : 75)) &&
+          'Check the text against the image.',
+        result.precise &&
+          simplified(rawTitle) !== simplified(title) &&
+          'Verify the corrected step wording.',
         (corrected || (tcode && (result.confidence < 92 || result.footer))) &&
           'Verify the detected label or transaction code.',
         stepNotes.some(note => /mov(?:e|ement)|mvt|s\s*loc|storage location/i.test(note)) &&
@@ -914,6 +1061,7 @@
   root.WorkHubProcessImageEngine = {
     maxSteps,
     center,
+    groupNote,
     inspect,
     labelRegion,
     draftFromReadings,

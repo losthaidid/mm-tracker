@@ -552,6 +552,48 @@ test('Live process ports: dragging onto a card links steps, cancel and stale gra
   target = h.document.querySelector('[data-node="branch-b"]'); presenterPointer(h, h.document.getElementById('rehearsalViewport'), 'pointerup', 700, 440);
   assert.match(h.messages.at(-1), /changed/); assert.equal(h.writes.length, 1); assert.equal(h.ui.model().notes, 'Newer content');
 });
+test('Process outlines save separate, continuous source and target positions', async t => {
+  const h = hub(t);
+  loadFlow(h, liveFlow(h));
+  const process = h.ui.model();
+  const start = process.steps.find(step => step.id === 'po');
+  const target = process.steps.find(step => step.id === 'branch-a');
+  h.document.getElementById('rehearsalBoard').getBoundingClientRect = () => ({left:0,top:0});
+  const outline = h.document.querySelector('[data-link-outline="po"]');
+  const destination = h.document.querySelector('[data-link-outline="branch-a"]');
+  h.document.elementFromPoint = () => destination;
+  presenterPointer(h, outline, 'pointerdown', start.x + 71, start.y);
+  presenterPointer(h, outline, 'pointermove', target.x + 123, target.y + 100);
+  presenterPointer(h, outline, 'pointerup', target.x + 123, target.y + 100);
+  const route = h.E.connector(h.ui.model(), start.id, target.id);
+  assert.deepEqual(copy(route.start), {side:'top',offset:71/210});
+  assert.deepEqual(copy(route.end), {side:'bottom',offset:123/210});
+  assert.equal(h.writes.length, 1);
+  const art = h.window.WorkHubProcessCanvasArt;
+  const corner = art.nearestAnchor(target, {x:target.x,y:target.y});
+  const point = art.anchor(target, corner);
+  assert.ok(point.x > target.x && point.y > target.y);
+  assert.ok(Math.abs(Math.hypot(point.x-target.x-17, point.y-target.y-17)-17)<0.001);
+});
+test('Presenter outlines use graph coordinates and keep the audience free of editing hit targets', async t => {
+  const h = await richPresenter(t);
+  const { steps } = h.ui.model();
+  const a = steps.find(step => step.id === 'yes');
+  const b = steps.find(step => step.id === 'no');
+  const [vx, vy] = h.host.querySelector('.av-graph').getAttribute('viewBox').split(' ').map(Number);
+  const from = h.host.querySelector('[data-link-outline="yes"]');
+  const to = h.host.querySelector('[data-link-outline="no"]');
+  h.d.elementFromPoint = () => to;
+  presenterPointer(h, from, 'pointerdown', a.x + 64 - vx, a.y + 100 - vy);
+  presenterPointer(h, h.host, 'pointermove', b.x + 140 - vx, b.y - vy);
+  presenterPointer(h, h.host, 'pointerup', b.x + 140 - vx, b.y - vy);
+  const route = h.E.connector(h.ui.model(), a.id, b.id);
+  assert.equal(route.start.side, 'bottom');
+  assert.ok(Math.abs(route.start.offset - 64 / 210) < 0.001);
+  assert.equal(route.end.side, 'top');
+  assert.ok(Math.abs(route.end.offset - 140 / 210) < 0.001);
+  assert.equal(h.audience.querySelectorAll('[data-link-outline]').length, 0);
+});
 test('Live presenter edits: port branches and new linked steps update the playing audience, keep its controls private and preserve the clock', async t => {
   const h = await richPresenter(t), advance = liveClock(h); advance(5);
   const before = h.ui.snapshot(); h.action('connect'); h.geometry();
