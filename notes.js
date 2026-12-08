@@ -80,6 +80,8 @@
       notebookId = '',
       filter = 'all',
       sort = 'updated',
+      selecting = false,
+      selectedNotes = new Set(),
       editor = null,
       tableDraft = null,
       timer = 0,
@@ -88,6 +90,8 @@
     const store = () => E.store(a.state());
     const allowed = () => a.ready() && !!a.owner();
     const canDelete = () => a.can('notes', 'delete');
+    const canSelect = () => (filter === 'trash' ? canDelete() : a.can('notes', 'edit'));
+    const matchingNotes = () => E.find(a.state(), { query, notebookId, filter, sort });
     function sync() {
       const next = allowed() ? a.owner() : '';
       if (next !== owner) {
@@ -100,6 +104,8 @@
         query = notebookId = signature = '';
         filter = 'all';
         sort = 'updated';
+        selecting = false;
+        selectedNotes.clear();
       }
       return !!owner;
     }
@@ -136,8 +142,7 @@
       if (!data) throw Error('This note no longer exists.');
       a.reading.open('personal-note', id, data, content);
     }
-    function cards() {
-      const rows = E.find(a.state(), { query, notebookId, filter, sort });
+    function cards(rows = matchingNotes()) {
       const showDelete = filter === 'trash' && canDelete();
       if (!rows.length)
         return (
@@ -172,8 +177,18 @@
           return (
             '<article class="nt-card" data-note-card="' +
             esc(n.id) +
-            '"><div class="nt-card-top">' +
-            (book ? '<span class="nt-eyebrow">' + esc(book) + '</span>' : '<span></span>') +
+            '"><div class="nt-card-top"><div class="nt-card-label">' +
+            (selecting
+              ? '<label class="nt-card-choice"><input type="checkbox" data-nt-select-note="' +
+                esc(n.id) +
+                '" aria-label="Select note: ' +
+                esc(n.title) +
+                '"' +
+                (selectedNotes.has(n.id) ? ' checked' : '') +
+                '></label>'
+              : '') +
+            (book ? '<span class="nt-eyebrow">' + esc(book) + '</span>' : '') +
+            '</div>' +
             (!n.trashed
               ? btn(
                   'pin',
@@ -273,6 +288,13 @@
         '<label><span class="nt-sr-only">Sort notes</span><select id="ntSort" aria-label="Sort notes"><option value="updated">Recently edited</option><option value="title"' +
         (sort === 'title' ? ' selected' : '') +
         '>Title A–Z</option></select></label></div>' +
+        '<div class="nt-selection-bar" hidden>' +
+        btn('select-mode', 'Select notes', 'aria-pressed="false"') +
+        '<div data-nt-select-tools hidden>' +
+        btn('select-all', 'Select all shown') +
+        '<span data-nt-selected-count role="status"></span>' +
+        btn('delete-selected', 'Move to Trash', 'disabled', 'nt-trash-delete') +
+        '</div></div>' +
         (a.reading?.shelf('notes') || '') +
         '<div class="nt-results" aria-live="polite">' +
         cards() +
@@ -289,6 +311,13 @@
       const page = document.querySelector('.nt-workspace');
       if (!page || page.dataset.ntOwner !== owner || !allowed()) return;
       if (notebookId && !store().notebooks.some(b => b.id === notebookId)) notebookId = '';
+      if (!canSelect()) {
+        selecting = false;
+        selectedNotes.clear();
+      }
+      const rows = matchingNotes();
+      const available = new Set(rows.map(note => note.id));
+      for (const id of selectedNotes) if (!available.has(id)) selectedNotes.delete(id);
       const sig = JSON.stringify([
         store(),
         query,
@@ -296,12 +325,17 @@
         filter,
         filter === 'trash' && canDelete(),
         a.can('notes', 'edit'),
+        selecting,
         sort,
         a.state().projects.map(p => [p.id, p.name]),
       ]);
-      if (!force && sig === signature) return;
+      if (!force && sig === signature) {
+        paintSelection(page, rows.length);
+        return;
+      }
       signature = sig;
-      page.querySelector('.nt-results').innerHTML = cards();
+      page.querySelector('.nt-results').innerHTML = cards(rows);
+      paintSelection(page, rows.length);
       for (const el of page.querySelectorAll('[data-nt-count]'))
         el.textContent = store().notes.filter(n =>
           el.dataset.ntCount === 'trash'
@@ -314,6 +348,27 @@
         markup = options(store().notebooks, notebookId, 'All notebooks');
       if (select.innerHTML !== markup) select.innerHTML = markup;
       $('ntRename').hidden = !notebookId;
+    }
+    function paintSelection(page, visible) {
+      if (!page) return;
+      page.querySelector('.nt-selection-bar').hidden = !canSelect() || (!visible && !selecting);
+      const toggle = page.querySelector('[data-nt="select-mode"]');
+      toggle.setAttribute('aria-pressed', String(selecting));
+      toggle.textContent = selecting ? 'Done selecting' : 'Select notes';
+      page.querySelector('[data-nt-select-tools]').hidden = !selecting;
+      if (!selecting) return;
+      const all = page.querySelector('[data-nt="select-all"]');
+      all.disabled = !visible;
+      all.textContent =
+        visible && visible === selectedNotes.size ? 'Deselect all' : 'Select all shown';
+      page.querySelector('[data-nt-selected-count]').textContent = selectedNotes.size + ' selected';
+      const remove = page.querySelector('[data-nt="delete-selected"]');
+      remove.textContent = filter === 'trash' ? 'Delete permanently' : 'Move to Trash';
+      remove.disabled = !selectedNotes.size;
+      for (const check of page.querySelectorAll('[data-nt-select-note]')) {
+        check.checked = selectedNotes.has(check.dataset.ntSelectNote);
+        check.closest('.nt-card').toggleAttribute('data-nt-selected', check.checked);
+      }
     }
     function patchRender() {
       if (!sync()) return false;
@@ -562,38 +617,65 @@
         n.updatedAt = new Date().toISOString();
       });
     }
-    async function deleteFromTrash(id) {
-      if (!canDelete()) throw Error('Your account cannot delete notes.');
-      const note = store().notes.find(row => row.id === id);
-      if (filter !== 'trash' || !note?.trashed) throw Error('Choose a note in Trash.');
-      const account = owner,
-        expected = JSON.stringify(note);
+    async function deleteNotes(ids, permanently) {
+      const permitted = () => (permanently ? canDelete() : a.can('notes', 'edit'));
+      if (!permitted()) throw Error('Your account cannot delete notes.');
+      const wanted = new Set(ids);
+      const chosen = store().notes.filter(
+        note => wanted.has(note.id) && note.trashed === permanently
+      );
+      if (!chosen.length || chosen.length !== wanted.size || permanently !== (filter === 'trash'))
+        throw Error('Review your note selection and try again.');
+      const account = owner;
+      const expected = new Map(chosen.map(note => [note.id, JSON.stringify(note)]));
+      const label =
+        chosen.length === 1 ? `“${chosen[0].title}”` : chosen.length + ' selected notes';
+      const verb = permanently ? 'Delete permanently' : 'Move to Trash';
       const confirmed = await root.WorkHubDialogs.confirm(
-        `“${note.title}” and its saved versions will be permanently deleted.`,
+        permanently
+          ? `${label} and all saved versions will be permanently deleted.`
+          : `${label} will move to Trash. You can restore the selection from Trash.`,
         {
-          title: 'Delete this note?',
-          confirmLabel: 'Delete permanently',
+          title: permanently
+            ? chosen.length === 1
+              ? 'Delete this note?'
+              : 'Delete selected notes?'
+            : 'Move notes to Trash?',
+          confirmLabel: verb,
           danger: true,
           accessFeature: 'notes',
-          accessAction: 'delete',
+          accessAction: permanently ? 'delete' : 'edit',
         }
       );
       if (!confirmed) return;
       guard();
-      if (owner !== account || !canDelete())
-        throw Error('Your account or note permissions changed. Open Trash again.');
+      if (owner !== account || !permitted() || permanently !== (filter === 'trash'))
+        throw Error('Your account, permissions or note view changed. Select the notes again.');
       const ok = a.mutate(d => {
-        const notes = E.store(d).notes;
-        const index = notes.findIndex(row => row.id === id);
-        if (!notes[index]?.trashed || JSON.stringify(notes[index]) !== expected)
-          throw Error('This note changed. Open Trash and review it again.');
-        notes.splice(index, 1);
+        const notebook = E.store(d);
+        const targets = notebook.notes.filter(note => wanted.has(note.id));
+        if (
+          targets.length !== wanted.size ||
+          targets.some(note => JSON.stringify(note) !== expected.get(note.id))
+        )
+          throw Error('A selected note changed. Review the selection and try again.');
+        if (permanently) notebook.notes = notebook.notes.filter(note => !wanted.has(note.id));
+        else {
+          const updatedAt = new Date().toISOString();
+          for (const note of targets) {
+            note.trashed = true;
+            note.updatedAt = updatedAt;
+          }
+        }
       });
       if (ok) {
+        for (const id of wanted) selectedNotes.delete(id);
+        paintList();
         document
-          .querySelector('.nt-workspace [data-filter="trash"]')
+          .querySelector('.nt-workspace [data-filter="' + filter + '"]')
           ?.focus({ preventScroll: true });
-        a.tell('Note permanently deleted.');
+        const count = wanted.size === 1 ? 'Note' : wanted.size + ' notes';
+        a.tell(count + (permanently ? ' permanently deleted.' : ' moved to Trash.'));
       }
     }
     function preview() {
@@ -844,12 +926,26 @@
       if (action === 'edit' && a.can('notes', 'edit')) open(id);
       if (action === 'library') a.navigate('notes');
       if (action === 'filter') {
+        if (filter !== el.dataset.filter) selectedNotes.clear();
         filter = el.dataset.filter;
         paintList(true);
       }
+      if (action === 'select-mode' && canSelect()) {
+        selecting = !selecting;
+        selectedNotes.clear();
+        paintList(true);
+      }
+      if (action === 'select-all' && selecting && canSelect()) {
+        const rows = matchingNotes();
+        if (rows.length === selectedNotes.size) selectedNotes.clear();
+        else selectedNotes = new Set(rows.map(note => note.id));
+        paintSelection(document.querySelector('.nt-workspace'), rows.length);
+      }
+      if (action === 'delete-selected' && selecting && selectedNotes.size)
+        return deleteNotes([...selectedNotes], filter === 'trash');
       if (action === 'pin') flag(id, 'pinned');
       if (action === 'restore') flag(id, 'trashed');
-      if (action === 'delete-permanently') return deleteFromTrash(id);
+      if (action === 'delete-permanently') return deleteNotes([id], true);
       if (action === 'book-new') notebookEditor();
       if (action === 'book-edit') notebookEditor(notebookId);
       if (!editor) return;
@@ -935,6 +1031,16 @@
     });
     document.addEventListener('change', event => {
       const el = event.target;
+      if (el.hasAttribute('data-nt-select-note')) {
+        if (!sync() || !selecting || !canSelect()) return;
+        const rows = matchingNotes(),
+          id = el.dataset.ntSelectNote;
+        if (!rows.some(note => note.id === id)) return;
+        if (el.checked) selectedNotes.add(id);
+        else selectedNotes.delete(id);
+        paintSelection(el.closest('.nt-workspace'), rows.length);
+        return;
+      }
       if (el.id === 'ntNotebook') {
         notebookId = el.value;
         paintList(true);

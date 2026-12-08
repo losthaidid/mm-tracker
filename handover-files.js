@@ -166,7 +166,7 @@
     );
     await field('Status breakdown', info.statuses.map(s => s.status + ': ' + s.count).join(' · '));
     await write(
-      'Statuses, identifiers and dates are captured at preview time. Later edits do not change this dated file. Missing values are left blank; no owner, date or next action has been inferred.',
+      'This dated file includes the captured work and the edits applied to the handover before export.',
       20, false, '#527077'
     );
     await heading('Needs attention');
@@ -188,10 +188,10 @@
       ].filter(Boolean).join('\n'));
     }
     await heading('Next actions');
-    await write('From the saved work context. Session wrap-ups stay with their record under Recorded work.', 20);
+    await write('Next actions for open records. Session wrap-ups appear under Recorded work.', 20);
     y += 12;
     if (!info.actions.length)
-      await write('No next actions were recorded in the work context.', 21);
+      await write('No next actions are included for open records.', 21);
     for (const r of info.actions) {
       await write(recordName(r), 23, true);
       await field('Next action', [

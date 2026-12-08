@@ -7,8 +7,11 @@ const E = globalThis.WorkHubHandoverEngine;
 const clone = value => JSON.parse(JSON.stringify(value));
 function source() {
   return {
-    projects: [{ id: 'p', name: 'Delivery project' }],
-    projectCompanies: [{ id: 'c', projectId: 'p', name: 'Company 001' }],
+    projects: [{ id: 'p', name: 'Delivery project', code: '000417' }],
+    projectCompanies: [
+      { id: 'c', projectId: 'p', name: 'Company 001' },
+      { id: 'c2', projectId: 'p', name: 'Company 002' },
+    ],
     tasks: [{
       id: 't', number: '001', task: 'Material 6.00007', taskType: 'Project',
       linkId: 'p', companyId: 'c', boardStatus: 'blocked', done: false,
@@ -145,7 +148,7 @@ test('Enhanced handover: a 500-record group stays correctly ordered across bound
   assert.throws(() => E.previewPages(records, 0), /page size/);
 });
 function uiFixture(t) {
-  const dom = new JSDOM('<body><main id="view"></main></body>', { runScripts: 'outside-only', url: 'https://example.test' }),
+  const dom = new JSDOM('<body><main id="view"></main><dialog id="modal"><div id="modalBody"></div></dialog></body>', { runScripts: 'outside-only', url: 'https://example.test' }),
     w = dom.window, d = w.document;
   t.after(() => w.close());
   for (const path of ['handover-engine.js', 'handover.js'])
@@ -155,6 +158,11 @@ function uiFixture(t) {
     state: () => data, ready: () => true, owner: () => 'a', generation: () => generation,
     can: feature => permission || feature !== 'tasks', tell() {},
     render() { d.getElementById('view').innerHTML = ui.render(); },
+    openModal(title, body) {
+      d.getElementById('modalBody').innerHTML = body;
+      d.getElementById('modal').open = true;
+    },
+    closeModal() { d.getElementById('modal').open = false; },
     saveDriveFile() { writes++; },
   });
   const render = () => { d.getElementById('view').innerHTML = ui.render(); };
@@ -194,5 +202,80 @@ test('Enhanced handover UI: layout changes invalidate the previous preview and p
   assert.equal(x.ui.snapshot().layout, 'compact');
   x.deny(); assert.equal(x.ui.snapshot(), null);
   assert.equal(x.d.getElementById('hoPreview'), null);
+  assert.equal(x.writes(), 0);
+});
+
+test('Handover edits use a company and charge code, update the exported snapshot, and survive re-preview', async t => {
+  const x = uiFixture(t);
+  x.data.projects.push({ id: 'other', name: 'Hidden project name', code: '000500' });
+  x.data.projectCompanies.push({ id: 'otherco', projectId: 'other', name: 'Unrelated company' });
+  x.data.specs.push({ id: 'otherspec', description: 'Other project record', projectId: 'other', companyId: 'otherco' });
+  x.render();
+  function change(name, value) {
+    const field = x.d.querySelector('[data-ho-filter="' + name + '"]');
+    field.value = value;
+    field.dispatchEvent(new x.w.Event('change', { bubbles: true }));
+  }
+  const project = x.d.querySelector('[data-ho-filter="project"]');
+  assert.match(project.textContent, /000417/);
+  assert.doesNotMatch(project.textContent, /Delivery project/);
+  change('project', '000417');
+  assert.doesNotMatch(x.d.querySelector('[data-ho-filter="company"]').textContent, /Unrelated company/);
+  change('company', 'c');
+  assert.doesNotMatch(x.d.querySelector('.ho-records').textContent, /Other project record/);
+  const call = async action => x.ui.handle(x.d.querySelector('[data-ho="' + action + '"]'));
+  await call('select-filtered');
+  await call('preview');
+  const before = x.ui.snapshot();
+  const beforeData = clone(x.data);
+  const parent = before.records.find(row => row.kind === 'tasks' && !row.childId);
+  assert.equal(parent.project, '000417');
+  assert.match(x.d.getElementById('hoPreview').textContent, /Project charge code000417/);
+  await call('edit-record');
+  const edit = () => x.d.getElementById('hoRecordForm');
+  assert.equal(x.d.activeElement.name, 'nextStep');
+  assert.equal(edit().elements.company.value, 'Company 001');
+  assert.equal(edit().elements.company.querySelector('option[value="Unrelated company"]'), null);
+  edit().elements.nextStep.value = 'Ask buyer <verify>\nSend results';
+  edit().elements.owner.value = 'Warehouse';
+  edit().elements.title.value = 'Updated handover record';
+  edit().elements.company.value = 'Company 002';
+  edit().elements.due.value = '2026-12-10';
+  edit().elements.notes.value = 'Use checklist 001';
+  const submit = () => edit().dispatchEvent(new x.w.Event('submit', { bubbles:true, cancelable:true }));
+  submit();
+  const revised = x.ui.snapshot();
+  assert.notEqual(before, revised);
+  const row = revised.records.find(record => record.key === parent.key);
+  assert.equal(row.owner, 'Warehouse');
+  assert.equal(row.company, 'Company 002');
+  assert.equal(row.due, '2026-12-10');
+  assert.equal(row.notes, 'Use checklist 001');
+  assert.equal(revised.records.find(record => record.childId === 'a').parent.title, row.title);
+  assert.match(x.d.getElementById('hoActions').textContent, /Ask buyer <verify>/);
+  assert.equal(x.d.querySelector('verify'), null);
+  let exportCount = 0;
+  x.w.WorkHubHandoverFiles = { async pdf(pack) {
+    exportCount++;
+    assert.equal(pack.records.find(record => record.key === parent.key).nextStep, row.nextStep);
+    return new Blob(['new pdf'], {type:'application/pdf'});
+  }};
+  x.w.URL.createObjectURL = () => 'blob:https://example.test/edited';
+  x.w.URL.revokeObjectURL = () => {};
+  await call('download');
+  assert.equal(exportCount, 1);
+  assert.ok(x.d.querySelector('[data-ho-file]'));
+  const layout = x.d.querySelector('[data-ho-field="layout"]');
+  layout.value = 'compact';
+  layout.dispatchEvent(new x.w.Event('change', { bubbles:true }));
+  await call('preview');
+  assert.equal(x.ui.snapshot().layout, 'compact');
+  assert.equal(x.ui.snapshot().records.find(record => record.key === parent.key).nextStep, row.nextStep);
+  assert.equal(x.d.querySelector('[data-ho-file]'), null);
+  await call('edit-record');
+  await call('reset-record');
+  submit();
+  assert.equal(x.ui.snapshot().records.find(record => record.key === parent.key).nextStep, parent.nextStep);
+  assert.deepEqual(x.data, beforeData);
   assert.equal(x.writes(), 0);
 });

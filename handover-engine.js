@@ -24,6 +24,75 @@
       String(date.getDate()).padStart(2, '0'),
     ].join('-');
   const dated = v => /^\d{4}-\d{2}-\d{2}$/.test(string(v));
+  function exactDate(value) {
+    if (!dated(value)) return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }
+  const fields = [
+    { name: 'nextStep', label: 'Next action', kind: 'textarea', section: 'nextSteps' },
+    { name: 'blocker', label: 'Blocker', kind: 'textarea', section: 'nextSteps' },
+    { name: 'title', label: 'Record title', limit: 500, required: true },
+    { name: 'owner', label: 'Owner / PIC', limit: 200 },
+    { name: 'status', label: 'Status', limit: 120, required: true },
+    { name: 'priority', label: 'Priority', limit: 120 },
+    { name: 'company', label: 'Company', kind: 'company', section: 'context' },
+    { name: 'due', label: 'Due / follow-up date', kind: 'date' },
+    { name: 'expected', label: 'Expected date', kind: 'date' },
+    { name: 'notes', label: 'Notes', kind: 'textarea', section: 'notes' },
+    { name: 'feedback', label: 'Feedback', kind: 'textarea', section: 'feedback' },
+  ];
+  const editableFields = (record, options) =>
+    fields
+      .filter(
+        field => options[field.section] !== false && (field.kind !== 'company' || record.projectId)
+      )
+      .map(field => ({
+        ...field,
+        label:
+          field.name === 'feedback' && record.kind === 'tickets'
+            ? 'Ticket update history'
+            : field.label,
+        limit: field.limit || MAX_CHARS,
+      }));
+  function checkSize(pack) {
+    if (JSON.stringify(pack).length > MAX_CHARS)
+      throw Error('This pack is too large. Select fewer records or shorten the handover text.');
+    return pack;
+  }
+  function applyEdits(pack, edits, options) {
+    const renamed = new Map();
+    let changed = false;
+    const records = pack.records.map(record => {
+      const values = edits.get(record.key);
+      if (!values) return record;
+      const next = { ...record };
+      for (const { name, label, limit, required, kind } of editableFields(record, options)) {
+        if (!Object.hasOwn(values, name) || values[name] === record[name]) continue;
+        const value = values[name];
+        if (typeof value !== 'string' || value.length > Math.max(limit, record[name].length))
+          throw Error(label + ' is too long. Shorten it and try again.');
+        if (required && !value.trim())
+          throw Error('Enter a value for ' + label.toLowerCase() + '.');
+        if (kind === 'date' && value && !exactDate(value))
+          throw Error('Enter a valid ' + label.toLowerCase() + '.');
+        next[name] = value;
+        changed = true;
+      }
+      if (!next.childId && next.title !== record.title) renamed.set(record.key, next.title);
+      return next;
+    });
+    if (!changed) return pack;
+    return checkSize({
+      ...pack,
+      records: records.map(record => {
+        const title = record.parent && renamed.get(key(record.kind, record.parent.id));
+        return title === undefined || !record.parent
+          ? record
+          : { ...record, parent: { ...record.parent, title } };
+      }),
+    });
+  }
   function duration(value) {
     const seconds = Math.max(0, Math.round(Number(value) || 0));
     return (
@@ -35,17 +104,16 @@
       's'
     );
   }
+  function companyLabel(company) {
+    return string(company.name) + (company.active === false ? ' (inactive)' : '');
+  }
   function collect(d, can = () => true) {
     const rows = [],
       exportProjects = can('specs', 'export'),
       exportContext = can('workspace', 'export'),
-      meta = new Map(
-        (exportContext ? d.workhub?.batchA?.records || [] : []).map(r => [r.id, r])
-      ),
-      projects = new Map((exportProjects ? d.projects || [] : []).map(p => [p.id, p.name])),
-      companies = new Map(
-        (exportProjects ? d.projectCompanies || [] : []).map(c => [c.id, c])
-      ),
+      meta = new Map((exportContext ? d.workhub?.batchA?.records || [] : []).map(r => [r.id, r])),
+      projects = new Map((exportProjects ? d.projects || [] : []).map(p => [p.id, string(p.code)])),
+      companies = new Map((exportProjects ? d.projectCompanies || [] : []).map(c => [c.id, c])),
       tasks = new Map((can('tasks', 'export') ? d.tasks || [] : []).map(t => [t.id, t])),
       tickets = new Map((can('tickets', 'export') ? d.tickets || [] : []).map(t => [t.id, t])),
       closures = new Map((d.workhub?.ticketClosures || []).map(c => [c.id, c.date])),
@@ -81,8 +149,9 @@
       const base = parent || r,
         child = !!parent,
         context = child ? null : meta.get(kind + ':' + base.id),
-        projectId =
+        linkedProject =
           kind === 'tasks' && base.taskType === 'Project' ? base.linkId : base.projectId || '',
+        projectId = projects.has(linkedProject) ? linkedProject : '',
         project = projects.get(projectId) || '',
         company = companies.get(base.companyId),
         status =
@@ -101,9 +170,8 @@
         childId = child ? string(r.id) : '',
         recordKey = key(kind, id, childId),
         subs = !child ? r.subTasks || r.subItems || [] : [],
-        relatedTicket = !child && kind === 'tasks' && r.taskType === 'Ticket'
-          ? tickets.get(r.linkId)
-          : null;
+        relatedTicket =
+          !child && kind === 'tasks' && r.taskType === 'Ticket' ? tickets.get(r.linkId) : null;
       const references = [];
       if (r.url) references.push({ label: string(r.reference || 'Reference'), url: string(r.url) });
       else if (r.reference) references.push({ label: string(r.reference), url: '' });
@@ -149,9 +217,8 @@
         title: string(r.task || r.title || r.description || r.ticket || r.itemId || 'Untitled'),
         projectId: string(projectId),
         project: string(project),
-        company: company && company.projectId === projectId
-          ? string(company.name) + (company.active === false ? ' (inactive)' : '')
-          : '',
+        companyId: company?.projectId === projectId ? string(company.id) : '',
+        company: company && company.projectId === projectId ? companyLabel(company) : '',
         identifier: string(r.ticket || r.number || r.itemId || ''),
         parent: parent
           ? {
@@ -194,9 +261,7 @@
           changedAt: string(h.changedAt),
         })),
         nextStep: string(context?.nextStep || ''),
-        blocker: context?.pause?.active
-          ? string(context.pause.notes || context.pause.reason)
-          : '',
+        blocker: context?.pause?.active ? string(context.pause.notes || context.pause.reason) : '',
         dependencies,
         details,
         sessions: copy(sessions.get(recordKey) || []),
@@ -233,7 +298,8 @@
         parent = group.records.find(r => !r.childId);
       group.title = parent
         ? [parent.identifier, parent.title].filter(Boolean).join(' · ')
-        : [first.parent?.identifier, first.parent?.title].filter(Boolean).join(' · ') || first.title;
+        : [first.parent?.identifier, first.parent?.title].filter(Boolean).join(' · ') ||
+          first.title;
       group.parentSelected = !!parent;
     }
     return [...result.values()];
@@ -313,7 +379,7 @@
       ['Status', r.status],
       ['Priority', r.priority],
       ['Owner / PIC', r.owner],
-      ['Project', r.project || r.projectId],
+      ['Project charge code', r.project],
       ['Company', r.company],
       ['Related work', r.related],
       ['Due / follow-up', r.due],
@@ -388,11 +454,16 @@
         next.progress = null;
       }
       requiredFeatures.add(next.kind);
-      if (next.project || next.company) requiredFeatures.add('specs');
+      if (next.projectId || next.company) requiredFeatures.add('specs');
+      delete next.companyId;
       if (next.related && next.relatedFeature) requiredFeatures.add(next.relatedFeature);
       if (next.sessions.length) requiredFeatures.add('studio.sessions');
-      if (next.nextStep || next.blocker || next.dependencies.length ||
-          (next.updated && next.contextUpdated))
+      if (
+        next.nextStep ||
+        next.blocker ||
+        next.dependencies.length ||
+        (next.updated && next.contextUpdated)
+      )
         requiredFeatures.add('workspace');
       if (next.dependencies.some(dep => dep.type === 'task')) requiredFeatures.add('tasks');
       delete next.relatedFeature;
@@ -409,9 +480,7 @@
       throw Error('Choose a detailed or compact pack layout.');
     const created = new Date(now),
       asOf = options.asOf || localDate(created);
-    if (!Number.isFinite(created.getTime()) || !dated(asOf) ||
-        !Number.isFinite(Date.parse(asOf + 'T00:00:00Z')) ||
-        new Date(asOf + 'T00:00:00Z').toISOString().slice(0, 10) !== asOf)
+    if (!Number.isFinite(created.getTime()) || !exactDate(asOf))
       throw Error('Check the handover snapshot date.');
     const out = {
       version: 2,
@@ -429,11 +498,7 @@
       requiredFeatures: [...requiredFeatures],
       records: groups(records).flatMap(g => g.records),
     };
-    if (JSON.stringify(out).length > MAX_CHARS)
-      throw Error(
-        'This pack is too large. Select fewer records or exclude long notes. No content has been shortened.'
-      );
-    return out;
+    return checkSize(out);
   }
   function allowed(pack, can) {
     return (
@@ -454,7 +519,22 @@
     );
   }
   root.WorkHubHandoverEngine = {
-    MAX_RECORDS, MAX_CHARS, kinds, labels, closed, collect, groups, previewPages, overview,
-    sections, duration, snapshot, allowed, filename,
+    MAX_RECORDS,
+    MAX_CHARS,
+    kinds,
+    labels,
+    closed,
+    collect,
+    groups,
+    previewPages,
+    overview,
+    sections,
+    duration,
+    snapshot,
+    editableFields,
+    applyEdits,
+    companyLabel,
+    allowed,
+    filename,
   };
 })(globalThis);

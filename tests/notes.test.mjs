@@ -98,3 +98,48 @@ test('Notes list uses safe formatted previews for existing notes and still opens
   assert.equal(x.d.getElementById('ntBody').value, body);
   assert.equal(x.writes(), 0);
 });
+
+test('Notes bulk selection respects the search, restores from Trash and deletes selected notes atomically', async t => {
+  const x = setup(t, { ui: true });
+  const notes = ['SAP first', 'SAP second', 'SAP leave this', 'Outside search'].map(title =>
+    x.E.put(x.state(), { ...x.E.create(), title })
+  );
+  x.render();
+  const handle = dataset => x.ui.handle({ dataset });
+  const search = x.d.getElementById('ntSearch');
+  search.value = 'SAP';
+  search.dispatchEvent(new x.w.Event('input', { bubbles: true }));
+  await handle({ nt: 'select-mode' });
+  await handle({ nt: 'select-all' });
+  const choose = (id, checked) => {
+    const control = x.d.querySelector('[data-nt-select-note="' + id + '"]');
+    control.checked = checked;
+    control.dispatchEvent(new x.w.Event('change', { bubbles: true }));
+  };
+  choose(notes[2].id, false);
+  assert.equal(x.d.querySelector('[data-nt-selected-count]').textContent, '2 selected');
+  const remove = () => handle({ nt: 'delete-selected' });
+  x.w.WorkHubDialogs = { confirm: async () => false };
+  await remove();
+  assert.equal(x.writes(), 0);
+  x.w.WorkHubDialogs.confirm = async (message, options) => {
+    assert.match(message, /2 selected notes/);
+    assert.equal(options.confirmLabel, 'Move to Trash');
+    return true;
+  };
+  await remove();
+  const inTrash = () => x.E.find(x.state(), { filter: 'trash' }).map(note => note.id);
+  assert.deepEqual(new Set(inTrash()), new Set(notes.slice(0, 2).map(note => note.id)));
+  assert.equal(x.writes(), 1);
+  await handle({ nt: 'filter', filter: 'trash' });
+  await handle({ nt: 'restore', id: notes[0].id });
+  await handle({ nt: 'select-all' });
+  x.w.WorkHubDialogs.confirm = async (message, options) => {
+    assert.match(message, /SAP second/);
+    assert.equal(options.confirmLabel, 'Delete permanently');
+    return true;
+  };
+  await remove();
+  assert.equal(x.writes(), 3);
+  assert.deepEqual(new Set(x.E.find(x.state()).map(note => note.id)), new Set([notes[0].id, notes[2].id, notes[3].id]));
+});

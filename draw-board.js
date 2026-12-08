@@ -46,7 +46,9 @@
       !doc.body.matches('.hub-private, .hub-present');
     function syncLauncher() {
       const mark = allowed() && doc.querySelector('#hubHeader .hub-brand-mark');
-      const visual = mark ? mark.querySelector('[data-ea-icon]') || mark.querySelector('svg') : null;
+      const visual = mark
+        ? mark.querySelector('[data-ea-icon]') || mark.querySelector('svg')
+        : null;
       if (visual !== displayedLogo) {
         logo.replaceChildren(...(visual ? [visual.cloneNode(true)] : []));
         displayedLogo = visual;
@@ -104,7 +106,7 @@
         </div>
         <div class="db-stage">
           <canvas tabindex="0" aria-label="${pad ? 'Blank drawing pad mapped to your Draw Board' : 'Shared drawing canvas'}"></canvas>
-          <button type="button" data-db="delete" hidden disabled>Delete</button>
+          <button type="button" data-db="delete" aria-keyshortcuts="Delete" hidden disabled>Delete</button>
           <form class="db-text" hidden>
             <label for="drawBoardText">Board text</label>
             <textarea id="drawBoardText" rows="3" required maxlength="${E.textLimit}" aria-describedby="drawBoardTextHint"></textarea>
@@ -327,6 +329,17 @@
         update();
         return true;
       }
+      function deleteSelection() {
+        return (
+          active() &&
+          mode === 'move' &&
+          selected &&
+          !fingers.size &&
+          confirmation.hidden &&
+          form.hidden &&
+          deleteObject(selected)
+        );
+      }
       function endStroke(cancel = false) {
         const current = stroke;
         if (!current) return;
@@ -428,6 +441,7 @@
         }
         const point = E.world(local, view);
         if (mode === 'move') {
+          canvas.focus({ preventScroll: true });
           startObject(point, event.pointerType === 'touch');
           return;
         }
@@ -544,7 +558,7 @@
         canvas.dataset.tool = mode;
         canvasHint.textContent =
           mode === 'move'
-            ? 'Drag an object to move it. Drag a corner handle to resize it.'
+            ? 'Drag an object to move it. Use a corner handle to resize or press Delete to remove it.'
             : mode === 'text'
               ? 'Click the board to add text, or click existing text to edit it.'
               : pad
@@ -638,6 +652,22 @@
         refreshTextPreview(error);
       });
       text.addEventListener('compositionend', () => refreshTextPreview());
+      dialog.addEventListener('keydown', event => {
+        if (
+          event.key !== 'Delete' ||
+          event.repeat ||
+          event.isComposing ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.altKey ||
+          event.shiftKey ||
+          event.target.closest(
+            'input, select, textarea, [contenteditable]:not([contenteditable="false"])'
+          )
+        )
+          return;
+        if (deleteSelection()) event.preventDefault();
+      });
       canvas.addEventListener('keydown', event => {
         if (
           event.key !== 'Enter' ||
@@ -755,7 +785,7 @@
           }
         } else if (action === 'convert') void convert();
         else if (action === 'delete') {
-          if (confirmation.hidden && form.hidden && selected) deleteObject(selected);
+          deleteSelection();
         } else if (action === 'delete-text') {
           if (editor?.existing && deleteObject(editor.id)) dismissText(true);
         } else if (action === 'text-cancel') dismissText(true);

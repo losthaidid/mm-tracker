@@ -684,6 +684,37 @@
 .ho-record-heading > div {
   min-width: 0;
 }
+.ho-record-heading > div:first-child {
+  flex: 1;
+}
+.ho-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ho-action-list .ho-edit-button {
+  margin-top: 8px;
+}
+.ho-edit-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ho-edit-fields .ho-wide {
+  grid-column: 1 / -1;
+}
+.ho-edit-fields :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.ho-editor-intro {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+.ho-editor-intro p {
+  margin: 4px 0;
+}
 .ho-record-heading small {
   color: var(--hub-muted);
   font-size: 10px;
@@ -800,5 +831,8 @@
   }
   .ho-field-grid {
     grid-template-columns: 1fr;
+  }
+  .ho-edit-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
