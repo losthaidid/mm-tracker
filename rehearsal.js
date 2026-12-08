@@ -496,16 +496,7 @@
       }
     }
     function positions() {
-      return new Map(
-        model().steps.map(s => [
-          s.id,
-          drag?.group?.[s.id]
-            ? { ...s, x: drag.group[s.id].x, y: drag.group[s.id].y }
-            : drag?.id === s.id
-              ? { ...s, x: drag.x, y: drag.y }
-              : s,
-        ])
-      );
+      return new Map((drag?.preview || model()).steps.map(s => [s.id, s]));
     }
     function edges(p) {
       const map = new Map(p.steps.map(s => [s.id, s]));
@@ -517,10 +508,15 @@
             ['failure', s.failNext],
           ]
             .filter(([, id]) => id && map.has(id))
-            .map(
-              ([kind, id]) =>
-                `<path class="ph-edge-hit" data-from="${esc(s.id)}" data-to="${esc(id)}" data-rehearsal="manage-edge" d="${E.path(s, map.get(id), E.connector(p, s.id, id))}"/><path class="rehearsal-edge" data-from="${esc(s.id)}" data-to="${esc(id)}" data-kind="${kind}" data-rehearsal="manage-edge" data-selected="${linkSelection.has(JSON.stringify([s.id, id]))}" d="${E.path(s, map.get(id), E.connector(p, s.id, id))}" marker-end="url(#rehearsalArrow)"><title>${esc(E.answers(s).find(a => a.next === id)?.label || kind)}</title></path>${s.decision ? `<text class="ph-route-label" x="${(s.x + 210 + map.get(id).x) / 2}" y="${(s.y + map.get(id).y) / 2 + 38}">${esc(s.decision.answers.find(a => a.next === id)?.label || kind)}</text>` : ''}`
-            )
+            .map(([kind, id]) => {
+              const to = map.get(id);
+              const edge = E.connector(p, s.id, id);
+              const path = E.path(s, to, edge);
+              const label = E.answers(s).find(answer => answer.next === id)?.label || kind;
+              const at = s.decision && E.point(s, to, 0.5, edge);
+              const pair = `data-from="${esc(s.id)}" data-to="${esc(id)}"`;
+              return `<path class="ph-edge-hit" ${pair} data-rehearsal="manage-edge" d="${path}"/><path class="rehearsal-edge" ${pair} data-kind="${kind}" data-rehearsal="manage-edge" data-selected="${linkSelection.has(JSON.stringify([s.id, id]))}" d="${path}" marker-end="url(#rehearsalArrow)"><title>${esc(label)}</title></path>${at ? `<text class="ph-route-label" ${pair} x="${at.x}" y="${at.y - 8}">${esc(label)}</text>` : ''}`;
+            })
         )
         .join('');
     }
@@ -758,6 +754,7 @@
     }
     async function deleteSelection() {
       const p = model();
+      const account = owner;
       if (editing) {
         a.tell('Save or cancel step details before deleting steps or links.');
         return;
@@ -791,6 +788,11 @@
         ))
       )
         return;
+      guard(account);
+      if (JSON.stringify(model()) !== JSON.stringify(p))
+        throw Error(
+          'The process changed while confirming deletion. Select the steps or links again.'
+        );
       followCamera = false;
       selected = '';
       panelOpen = false;
@@ -873,13 +875,13 @@
           .join('')
       );
     }
-    function graph(p) {
+    function graph(p, colors) {
       if (selectionProcess !== p.id) {
         selectionProcess = p.id;
         selection.clear();
         linkSelection.clear();
         activeLink = linkGesture = null;
-        selectionMode = false;
+        selectionMode = !!draft;
         editHistory = [];
         panelOpen = paletteOpen = false;
       }
@@ -887,7 +889,15 @@
       const size = root.WorkHubProcessCanvasArt?.dimensions(p),
         width = Math.max(3200, (size?.width || 850) + 600),
         height = Math.max(2000, (size?.height || 450) + 500);
-      return `<div id="rehearsalViewport" class="rehearsal-viewport" data-select-mode="${selectionMode}" tabindex="0" aria-label="Process canvas. Drag empty space to explore, or choose Select steps. Press 0 to fit."><div class="rehearsal-extent" style="width:${width * zoom}px;height:${height * zoom}px"><div id="rehearsalBoard" class="rehearsal-board" data-linking="${!!linkFrom}" style="width:${width}px;height:${height}px;transform:scale(${zoom})"><svg class="rehearsal-wires" width="${width}" height="${height}" aria-hidden="true"><defs><marker id="rehearsalArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z"></path></marker></defs>${edges(p)}<path class="ph-wire-preview" hidden/><g class="pc-saved-annotations">${root.WorkHubProcessCanvasArt?.svg(p) || ''}</g></svg>${p.steps.map(s => `<article class="rehearsal-node" data-node="${esc(s.id)}" data-selected="${selection.has(s.id)}" data-link-source="${linkFrom === s.id}" data-type="${s.type}" style="left:${s.x}px;top:${s.y}px">${p.id !== '__demo__' ? `<button type="button" class="rehearsal-drag" data-rehearsal-drag="${esc(s.id)}" aria-label="Move ${esc(s.title)}. Drag or use arrow keys.">⠿</button>` + (mode !== 'present' ? linkPorts(s) : '') : ''}<button type="button" class="rehearsal-node-main" data-rehearsal="inspect" data-id="${esc(s.id)}"><span class="rehearsal-node-icon">${ICONS[s.type]}</span><span><small>${esc(s.type)}${s.tcode ? ' · ' + esc(s.tcode) : ''}</small><strong>${esc(s.title)}</strong></span></button><span class="rehearsal-node-state" aria-hidden="true"></span><div class="rehearsal-particles" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i style="--particle:${i}"></i>`).join('')}</div></article>`).join('')}<svg class="ph-link-overlay" width="${width}" height="${height}" aria-label="Selected connection handles"></svg><div id="rehearsalToken" class="rehearsal-token" aria-hidden="true"><span>▤</span></div><div class="rehearsal-scene-specks" aria-hidden="true"></div></div></div></div>`;
+      return `<div id="rehearsalViewport" class="rehearsal-viewport" data-select-mode="${selectionMode}" tabindex="0" aria-label="Process canvas. Choose Box select or hold Shift and drag empty space to select steps. Space and drag to pan. Press 0 to fit."><div class="rehearsal-extent" style="width:${width * zoom}px;height:${height * zoom}px"><div id="rehearsalBoard" class="rehearsal-board" data-linking="${!!linkFrom}" style="width:${width}px;height:${height}px;transform:scale(${zoom})"><svg class="rehearsal-wires" width="${width}" height="${height}" aria-hidden="true"><defs><marker id="rehearsalArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z"></path></marker></defs>${edges(p)}<path class="ph-wire-preview" hidden/><g class="pc-saved-annotations">${root.WorkHubProcessCanvasArt?.svg(p) || ''}</g></svg>${p.steps
+        .map(s => {
+          const lane = laneName(s),
+            color = colors.get(lane);
+          return `<article class="rehearsal-node" data-node="${esc(s.id)}" data-selected="${selection.has(s.id)}" data-link-source="${linkFrom === s.id}" data-type="${s.type}"${color ? ` data-swimlane="${esc(lane)}"` : ''} style="left:${s.x}px;top:${s.y}px${color ? ';--ph-lane-color:' + color : ''}">${p.id !== '__demo__' ? `<button type="button" class="rehearsal-drag" data-rehearsal-drag="${esc(s.id)}" aria-label="Move ${esc(s.title)}. Drag or use arrow keys.">⠿</button>` + (mode !== 'present' ? linkPorts(s) : '') : ''}<button type="button" class="rehearsal-node-main" data-rehearsal="inspect" data-id="${esc(s.id)}"><span class="rehearsal-node-icon">${ICONS[s.type]}</span><span><small>${esc(s.type)}${s.tcode ? ' · ' + esc(s.tcode) : ''}</small><strong>${esc(s.title)}</strong>${color ? `<span class="ph-node-lane" title="${esc(lane)}">${esc(lane)}</span>` : ''}</span></button><span class="rehearsal-node-state" aria-hidden="true"></span><div class="rehearsal-particles" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i style="--particle:${i}"></i>`).join('')}</div></article>`;
+        })
+        .join(
+          ''
+        )}<svg class="ph-link-overlay" width="${width}" height="${height}" aria-label="Selected connection handles"></svg><div id="rehearsalToken" class="rehearsal-token" aria-hidden="true"><span>▤</span></div><div class="rehearsal-scene-specks" aria-hidden="true"></div></div></div></div>`;
     }
     function captureDraftFields() {
       const form = $('processHubDetails');
@@ -969,21 +979,55 @@
         )}</select></label>${field('objective', 'Purpose / intended outcome', true)}${field('notes', 'Description & context', true)}${field('presenterNotes', 'Private presenter notes (hidden in presentation)', true)}${canvasLinks(p)}</form></details>`;
     }
     function canvasToolbar(p, isSaved, isPresent) {
-      return `<div class="rehearsal-stage-bar"><div class="ph-flow-identity"><span class="ph-signal" aria-hidden="true"></span><div><strong>${esc(p.name)}</strong><span id="rehearsalStatus" aria-live="polite"></span></div></div><div class="actions ph-edit-tools">${isSaved && !isPresent ? button('add-step', '＋ Step', `aria-pressed="${paletteOpen}"`) + button('link-mode', '↗ Link steps', `aria-pressed="${!!linkFrom}"`) + button('manage-links', 'Unlink') + button('delete-steps', 'Delete selection', 'title="Delete selected steps or links"') + button('undo-canvas', '↶ Undo', editHistory.length ? '' : 'disabled') + button('layout', 'Auto arrange') : ''}${!isPresent ? button('pan-mode', '✥ Explore', `aria-pressed="${!selectionMode}"`) + button('select-mode', '▧ Select steps', `aria-pressed="${selectionMode}"`) + button('select-all', 'Select all') : ''}${button('details', '▤ Details', `aria-pressed="${panelOpen}"`)}${button('shortcuts', '⌨ Shortcuts', 'title="Keyboard shortcuts (?)" aria-keyshortcuts="? F1"')}</div></div>`;
+      return `<div class="rehearsal-stage-bar"><div class="ph-flow-identity"><span class="ph-signal" aria-hidden="true"></span><div><strong>${esc(p.name)}</strong><span id="rehearsalStatus" aria-live="polite"></span></div></div><div class="actions ph-edit-tools">${isSaved && !isPresent ? button('add-step', '＋ Step', `aria-pressed="${paletteOpen}"`) + button('link-mode', '↗ Link steps', `aria-pressed="${!!linkFrom}"`) + button('manage-links', 'Unlink') + button('delete-steps', 'Delete selection', 'title="Delete selected steps or links"') + button('undo-canvas', '↶ Undo', editHistory.length ? '' : 'disabled') + button('layout', 'Auto arrange') : ''}${!isPresent ? button('pan-mode', '✥ Explore', `aria-pressed="${!selectionMode}"`) + button('select-mode', '▧ Box select', `aria-pressed="${selectionMode}" title="Drag a box around steps to move or delete them together"`) + button('select-all', 'Select all') : ''}${button('details', '▤ Details', `aria-pressed="${panelOpen}"`)}${button('shortcuts', '⌨ Shortcuts', 'title="Keyboard shortcuts (?)" aria-keyshortcuts="? F1"')}</div></div>`;
     }
     function playbackDock() {
       return `<div class="ph-playback-dock" role="group" aria-label="Canvas playback controls"><div class="ph-dock-live"><i aria-hidden="true"></i><span id="phPlaybackState">LIVE FLOW</span><span class="ph-selection-count" role="status">${selection.size ? selection.size + ' selected' : ''}</span></div><div class="rehearsal-playbar">${button('back', '↶', 'aria-label="Previous step / rewind"')}${button('play', paused ? 'Play' : 'Pause', 'id="rehearsalPlay"', 'primary small')}${button('next', '↷', 'aria-label="Next step"')}${button('restart', '↺', 'aria-label="Restart"')}${button('sound', soundLabel(), 'id="rehearsalSound" aria-pressed="false" aria-describedby="rehearsalAudioStatus"')}${button('zoom-out', '−', 'aria-label="Zoom out"')}<span class="ph-zoom">${Math.round(zoom * 100)}%</span>${button('zoom-in', '＋', 'aria-label="Zoom in"')}${button('fit', 'Fit')}${button('follow', '◎ Follow', `aria-pressed="${followCamera}"`)}<details class="ph-dock-options" data-ph-panel="playback"><summary aria-label="Playback settings" title="Playback settings">⚙</summary><div><label>Decisions<select id="rehearsalDecisionMode"><option value="auto"${!interactive ? ' selected' : ''}>Automatic · explore connected paths</option><option value="interactive"${interactive ? ' selected' : ''}>Interactive · ask me</option></select></label><label>Speed<select id="rehearsalSpeed">${[0.5, 1, 1.5, 2].map(v => `<option value="${v}"${v === prefs().speed ? ' selected' : ''}>${v}×</option>`).join('')}</select></label><label>Volume<input id="rehearsalVolume" aria-label="Rehearsal volume" type="range" min="0" max="1" step="0.05" value="${prefs().volume}"></label><p id="rehearsalAudioStatus" class="hub-meta" role="status">${esc(audioMessage())}</p></div></details></div></div>`;
     }
-    function swimlanes(p) {
+    const laneName = step => step.owner.trim() || 'Unassigned';
+    const lanePalette = [
+      '#3075cd',
+      '#078476',
+      '#884cb8',
+      '#be591a',
+      '#bc4070',
+      '#9c7613',
+      '#107e9e',
+      '#51852d',
+      '#595da8',
+      '#ab5140',
+      '#a14b98',
+      '#267452',
+    ];
+    function laneColors(p) {
+      const names = new Set(p.steps.map(laneName));
+      const colors = new Map();
+      if (names.size === 1 && names.has('Unassigned')) return colors;
+      let i = 0;
+      for (const name of names) {
+        if (name === 'Unassigned') {
+          colors.set(name, '#78828f');
+          continue;
+        }
+        colors.set(name, lanePalette[i] || `hsl(${Math.round(i * 137.5) % 360} 70% 38%)`);
+        i++;
+      }
+      return colors;
+    }
+    function laneLegend(colors) {
+      return colors.size
+        ? `<div class="ph-lane-legend"><strong>Swimlanes</strong><ul aria-label="Swimlane colors" role="list" tabindex="0">${[...colors].map(([name, color]) => `<li style="--ph-lane-color:${color}"><i class="ph-lane-swatch" aria-hidden="true"></i>${esc(name)}</li>`).join('')}</ul></div>`
+        : '';
+    }
+    function swimlanes(p, colors) {
       const byId = new Map(p.steps.map(step => [step.id, step]));
-      const role = step => step.owner.trim() || 'Unassigned';
       const lanes = new Map();
       const order = [
         ...new Set([p.startId, ...(route?.entries || []).map(entry => entry.id), ...byId.keys()]),
       ].filter(id => byId.has(id));
       order.forEach((id, index) => {
         const step = byId.get(id);
-        const name = role(step);
+        const name = laneName(step);
         if (!lanes.has(name)) lanes.set(name, []);
         lanes.get(name).push({ step, column: index + 1 });
       });
@@ -994,12 +1038,12 @@
             ([
               name,
               entries,
-            ]) => `<section class="whx-lane"><h3>${esc(name)}</h3><ol aria-label="${esc(name)} steps">
+            ]) => `<section class="whx-lane"><h3>${colors.has(name) ? `<i class="ph-lane-swatch" aria-hidden="true" style="--ph-lane-color:${colors.get(name)}"></i>` : ''}${esc(name)}</h3><ol aria-label="${esc(name)} steps">
         ${entries
           .map(({ step, column }) => {
             const handoffs = E.connections(step)
               .map(id => byId.get(id))
-              .filter(next => next && role(next) !== name);
+              .filter(next => next && laneName(next) !== name);
             return `<li class="whx-item" data-whx-lane-step="${esc(step.id)}" style="grid-column:${column}">
             ${step.id === p.startId ? '<small>Start</small>' : ''}<strong>${esc(step.title)}</strong>
             ${
@@ -1008,7 +1052,7 @@
                   handoffs
                     .map(
                       next =>
-                        `<li><button type="button" class="small" data-rehearsal="lane-jump" data-id="${esc(next.id)}">${esc(role(next))} · ${esc(next.title)}${step.failNext === next.id ? ' (exception)' : ''}</button></li>`
+                        `<li><button type="button" class="small" data-rehearsal="lane-jump" data-id="${esc(next.id)}">${esc(laneName(next))} · ${esc(next.title)}${step.failNext === next.id ? ' (exception)' : ''}</button></li>`
                     )
                     .join('') +
                   '</ul>'
@@ -1019,8 +1063,8 @@
           )
           .join('')}</div></details>`;
     }
-    function workspaceHTML(p, isSaved, isPresent) {
-      return `<div class="ph-canvas-layout"><div class="rehearsal-layout"><section class="rehearsal-stage">${canvasToolbar(p, isSaved, isPresent)}<div class="ph-canvas-shell"><div class="ph-canvas-coordinate" aria-hidden="true"><span>WORKSPACE / ${esc(p.revision || 'LIVE')}</span><span>DRAG TO EXPLORE · 0 TO FIT</span></div>${graph(p)}${!isPresent ? palette() + linkTools(p) : ''}<aside class="ph-inspector-drawer"${panelOpen ? '' : ' hidden'} aria-label="Step details"><header><div><span>INSPECTOR</span><strong>Step details</strong></div>${button('close-details', '✕', 'aria-label="Close step details"')}</header><div id="rehearsalInspector" class="rehearsal-inspector"></div></aside>${playbackDock()}<div class="ph-canvas-corner" aria-hidden="true">${p.steps.length} NODES <span>·</span> ${p.steps.reduce((n, step) => n + E.connections(step).length, 0)} CONNECTIONS</div></div><details class="ph-values-panel" data-ph-panel="values"><summary>Sample values <span>Inspect the running data</span></summary><div class="rehearsal-values"><div class="rehearsal-values-title"><strong>Sample values</strong><span>Changes follow your definitions</span></div><div id="rehearsalValues"></div></div></details></section></div></div>`;
+    function workspaceHTML(p, isSaved, isPresent, colors) {
+      return `<div class="ph-canvas-layout"><div class="rehearsal-layout"><section class="rehearsal-stage">${canvasToolbar(p, isSaved, isPresent)}${laneLegend(colors)}<div class="ph-canvas-shell"><div class="ph-canvas-coordinate" aria-hidden="true"><span>WORKSPACE / ${esc(p.revision || 'LIVE')}</span><span>SHIFT + DRAG TO BOX SELECT · 0 TO FIT</span></div>${graph(p, colors)}${!isPresent ? palette() + linkTools(p) : ''}<aside class="ph-inspector-drawer"${panelOpen ? '' : ' hidden'} aria-label="Step details"><header><div><span>INSPECTOR</span><strong>Step details</strong></div>${button('close-details', '✕', 'aria-label="Close step details"')}</header><div id="rehearsalInspector" class="rehearsal-inspector"></div></aside>${playbackDock()}<div class="ph-canvas-corner" aria-hidden="true">${p.steps.length} NODES <span>·</span> ${p.steps.reduce((n, step) => n + E.connections(step).length, 0)} CONNECTIONS</div></div><details class="ph-values-panel" data-ph-panel="values"><summary>Sample values <span>Inspect the running data</span></summary><div class="rehearsal-values"><div class="rehearsal-values-title"><strong>Sample values</strong><span>Changes follow your definitions</span></div><div id="rehearsalValues"></div></div></details></section></div></div>`;
     }
     function render() {
       rememberView();
@@ -1046,12 +1090,13 @@
         selection.clear();
         linkSelection.clear();
         activeLink = linkGesture = null;
-        selectionMode = false;
+        selectionMode = !!draft;
         editHistory = [];
         panelOpen = paletteOpen = false;
       }
       if (!route) rebuild();
       const rows = library().filter(x => x.archived === archived),
+        colors = laneColors(p),
         isPresent = mode === 'present',
         isSaved = p.id !== '__demo__';
       const actions = isPresent
@@ -1065,7 +1110,7 @@
             (isSaved
               ? button('edit-process', 'Edit process') + button('duplicate', 'Duplicate')
               : button('keep', 'Save this example'));
-      return `<section id="rehearsalRoot" class="hub rehearsal-workspace process-hub-workspace" data-owner="${esc(owner)}" data-process="${esc(p.id)}" data-theme="${prefs().theme}" data-effects="${prefs().effects}" data-mode="${mode}" data-draft="${!!draft}"><header class="rehearsal-hero"><div><span class="hub-kicker">${draft ? 'CREATE · CONNECT · EXPLAIN' : 'PROCESS / CANVAS WORKSPACE'}</span><h2>${draft ? 'Process canvas' : 'Process Hub'}<span class="ph-title-mark" aria-hidden="true">↗</span></h2><p>${draft ? 'Arrange the flow and maintain every detail in one space. Save when you are ready.' : 'From your own reference to a clear walkthrough. Watch each handoff come to life.'}</p></div><div class="actions">${actions}${mode !== 'normal' ? button('normal', '↙ Normal view') : button('fullscreen', '⛶ Full screen')}${!draft ? (!isPresent ? button('present', '▷ Present') : '') + button('presenter', '▣ Presenter controls') : ''}</div></header><div class="rehearsal-selection"><label>Saved process<select id="rehearsalProcess"${draft ? ' disabled' : ''}>${draft && !rows.some(x => x.id === p.id) ? `<option value="${esc(p.id)}" selected>Unsaved · ${esc(p.name)}</option>` : ''}${rows.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__demo__"${p.id === '__demo__' ? ' selected' : ''}>Sample · Procure to pay</option></select></label><label>Scenario<select id="rehearsalScenario">${p.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === scenarioId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>${isSaved && !isPresent ? button('scenario', 'Edit scenario') + button('scenario-add', '＋ Scenario') : ''}<label>View<select id="processHubView"><option value="normal"${mode === 'normal' ? ' selected' : ''}>Normal</option><option value="full"${mode === 'full' ? ' selected' : ''}>Full screen</option><option value="present"${isPresent ? ' selected' : ''}>Presentation</option></select></label><span class="rehearsal-local-label">${draft ? 'Draft · saved only when you choose Save process' : `${p.steps.length} steps · ${p.scenarios.length} scenarios · ${p.revision ? esc(p.revision) + ' · ' : ''}Looping playback`}</span>${screens ? `<details class="ph-display-panel" data-ph-panel="display"><summary>▣ Presentation display</summary><div>${screens.markup('processPresentationScreen', 'data-rehearsal="screens"')}</div></details>` : ''}</div>${draft ? processFields(p) : `<details class="ph-context-panel" data-ph-panel="context"><summary>Process brief &amp; library actions</summary><div class="ph-library-bar"><div><strong>${esc(p.objective || p.notes || 'Build a process, then explore it at your own pace.')}</strong>${p.processOwner ? `<span>Owner · ${esc(p.processOwner)}</span>` : ''}</div><div class="actions">${!isPresent ? button('archive-view', archived ? 'Show active' : 'Archived processes') : ''}${isSaved && !isPresent ? button('archive', p.archived ? 'Restore process' : 'Archive') + button('export', '↓ Export process') : ''}${isSaved && !isPresent ? button('settings', 'Process information') : ''}</div></div></details>`}${!isPresent ? swimlanes(p) : ''}${workspaceHTML(p, isSaved, isPresent)}<details class="ph-scene-panel" data-ph-panel="scene"><summary>Scene &amp; animation settings</summary><div class="rehearsal-options"><label>Scenery<select id="rehearsalTheme">${[
+      return `<section id="rehearsalRoot" class="hub rehearsal-workspace process-hub-workspace" data-owner="${esc(owner)}" data-process="${esc(p.id)}" data-theme="${prefs().theme}" data-effects="${prefs().effects}" data-mode="${mode}" data-draft="${!!draft}"><header class="rehearsal-hero"><div><span class="hub-kicker">${draft ? 'CREATE · CONNECT · EXPLAIN' : 'PROCESS / CANVAS WORKSPACE'}</span><h2>${draft ? 'Process canvas' : 'Process Hub'}<span class="ph-title-mark" aria-hidden="true">↗</span></h2><p>${draft ? 'Arrange the flow and maintain every detail in one space. Save when you are ready.' : 'From your own reference to a clear walkthrough. Watch each handoff come to life.'}</p></div><div class="actions">${actions}${mode !== 'normal' ? button('normal', '↙ Normal view') : button('fullscreen', '⛶ Full screen')}${!draft ? (!isPresent ? button('present', '▷ Present') : '') + button('presenter', '▣ Presenter controls') : ''}</div></header><div class="rehearsal-selection"><label>Saved process<select id="rehearsalProcess"${draft ? ' disabled' : ''}>${draft && !rows.some(x => x.id === p.id) ? `<option value="${esc(p.id)}" selected>Unsaved · ${esc(p.name)}</option>` : ''}${rows.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__demo__"${p.id === '__demo__' ? ' selected' : ''}>Sample · Procure to pay</option></select></label><label>Scenario<select id="rehearsalScenario">${p.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === scenarioId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>${isSaved && !isPresent ? button('scenario', 'Edit scenario') + button('scenario-add', '＋ Scenario') : ''}<label>View<select id="processHubView"><option value="normal"${mode === 'normal' ? ' selected' : ''}>Normal</option><option value="full"${mode === 'full' ? ' selected' : ''}>Full screen</option><option value="present"${isPresent ? ' selected' : ''}>Presentation</option></select></label><span class="rehearsal-local-label">${draft ? 'Draft · saved only when you choose Save process' : `${p.steps.length} steps · ${p.scenarios.length} scenarios · ${p.revision ? esc(p.revision) + ' · ' : ''}Looping playback`}</span>${screens ? `<details class="ph-display-panel" data-ph-panel="display"><summary>▣ Presentation display</summary><div>${screens.markup('processPresentationScreen', 'data-rehearsal="screens"')}</div></details>` : ''}</div>${draft ? processFields(p) : `<details class="ph-context-panel" data-ph-panel="context"><summary>Process brief &amp; library actions</summary><div class="ph-library-bar"><div><strong>${esc(p.objective || p.notes || 'Build a process, then explore it at your own pace.')}</strong>${p.processOwner ? `<span>Owner · ${esc(p.processOwner)}</span>` : ''}</div><div class="actions">${!isPresent ? button('archive-view', archived ? 'Show active' : 'Archived processes') : ''}${isSaved && !isPresent ? button('archive', p.archived ? 'Restore process' : 'Archive') + button('export', '↓ Export process') : ''}${isSaved && !isPresent ? button('settings', 'Process information') : ''}</div></div></details>`}${!isPresent ? swimlanes(p, colors) : ''}${workspaceHTML(p, isSaved, isPresent, colors)}<details class="ph-scene-panel" data-ph-panel="scene"><summary>Scene &amp; animation settings</summary><div class="rehearsal-options"><label>Scenery<select id="rehearsalTheme">${[
         ['desk', 'Cosy desk'],
         ['blueprint', 'Blueprint'],
         ['control', 'Control room'],
@@ -1181,6 +1226,7 @@
         p.notes = '';
         p.processOwner = '';
       }
+      selectionMode = true;
       setMode('full');
     }
     function saveDraft() {
@@ -1331,6 +1377,14 @@
     function syncCanvasModes() {
       const view = $('rehearsalViewport');
       if (view) view.dataset.selectMode = String(selectionMode);
+      const hint = document.querySelector('#rehearsalRoot .ph-canvas-coordinate > span:last-child');
+      if (hint)
+        hint.textContent =
+          mode === 'present'
+            ? 'DRAG TO EXPLORE · 0 TO FIT'
+            : selectionMode
+              ? 'DRAG TO BOX SELECT · SPACE + DRAG TO PAN'
+              : 'SHIFT + DRAG TO BOX SELECT · 0 TO FIT';
       document
         .querySelector('[data-rehearsal="select-mode"]')
         ?.setAttribute('aria-pressed', String(selectionMode));
@@ -1803,6 +1857,7 @@
         rebuild(true, wasVisible && routeContext === owner + '|' + p.id + '|' + scenario(p).id);
       }
       syncLinkTools();
+      syncCanvasModes();
       for (const [key, edge] of linkSelection)
         if (!p.steps.some(s => s.id === edge.from && E.connections(s).includes(edge.to)))
           linkSelection.delete(key);
@@ -2214,30 +2269,7 @@
       saveMutation(p => {
         const step = p.steps.find(s => s.id === id);
         if (!step) throw Error('Step no longer exists.');
-        const moving = selection.has(id) ? new Set(selection) : new Set([id]);
-        let more = true;
-        while (more) {
-          more = false;
-          for (const s of p.steps)
-            if (s.stackParent && moving.has(s.stackParent) && !moving.has(s.id)) {
-              moving.add(s.id);
-              more = true;
-            }
-        }
-        const rows = p.steps.filter(s => moving.has(s.id));
-        const dx = Math.max(
-          -Math.min(...rows.map(s => s.x)),
-          Math.min(4000 - Math.max(...rows.map(s => s.x)), x - step.x)
-        );
-        const dy = Math.max(
-          -Math.min(...rows.map(s => s.y)),
-          Math.min(4000 - Math.max(...rows.map(s => s.y)), y - step.y)
-        );
-        for (const s of rows) {
-          s.x += dx;
-          s.y += dy;
-          if (s.stackParent && !moving.has(s.stackParent)) delete s.stackParent;
-        }
+        E.moveSteps(p, selection.has(id) ? selection : [id], x - step.x, y - step.y);
       });
     }
     function paintSelection() {
@@ -2781,13 +2813,14 @@
         return;
       }
       const port = event.target.closest?.('#rehearsalBoard [data-pc-port]'),
-        outline = event.target.closest?.('#rehearsalBoard [data-link-outline]');
+        outline = event.target.closest?.('#rehearsalBoard [data-link-outline]'),
+        boxSelect = mode !== 'present' && (selectionMode || (event.shiftKey && saved(model())));
       if (
         view &&
         (spacePan || (!port && !outline)) &&
         !event.target.closest('.rehearsal-edge,.ph-edge-hit') &&
         event.isPrimary !== false &&
-        (event.button === 1 || (event.button === 0 && (spacePan || (!selectionMode && !card))))
+        (event.button === 1 || (event.button === 0 && (spacePan || (!boxSelect && !card))))
       ) {
         event.preventDefault();
         followCamera = false;
@@ -2839,7 +2872,7 @@
         view.setPointerCapture?.(event.pointerId);
         return;
       }
-      if (selectionMode && view && event.button === 0 && !editing && mode !== 'present') {
+      if (boxSelect && view && event.button === 0 && event.isPrimary !== false && !editing) {
         if (!card) {
           const point = boardPoint(event);
           if (!point) return;
@@ -2849,8 +2882,10 @@
           element.className = 'ph-marquee';
           element.setAttribute('aria-hidden', 'true');
           $('rehearsalBoard').append(element);
-          const base = event.shiftKey || event.ctrlKey || event.metaKey ? [...selection] : [];
+          const previous = [...selection];
+          const base = event.shiftKey || event.ctrlKey || event.metaKey ? previous : [];
           selection = new Set(base);
+          followCamera = false;
           if (!event.shiftKey && !event.ctrlKey && !event.metaKey) {
             linkSelection.clear();
             activeLink = null;
@@ -2860,6 +2895,7 @@
             start: point,
             element,
             base,
+            previous,
             owner,
             process: model().id,
             id: event.pointerId,
@@ -2893,7 +2929,9 @@
       }
       const handle =
         event.target.closest?.('[data-rehearsal-drag]') ||
-        (selectionMode && card ? card.querySelector('[data-rehearsal-drag]') : null);
+        (card && (selectionMode || selection.has(card.dataset.node))
+          ? card.querySelector('[data-rehearsal-drag]')
+          : null);
       if (!handle || event.button > 0) return;
       if (editing) {
         a.tell('Save or cancel the step editor before moving cards.');
@@ -2907,21 +2945,13 @@
         paintSelection();
         event.preventDefault();
         drag = {
-          id: s.id,
-          x: s.x,
-          y: s.y,
-          baseX: s.x,
-          baseY: s.y,
+          pointer: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
           owner,
-          process: model().id,
+          before: model(),
+          ids: [...selection],
           moved: false,
-          group: Object.fromEntries(
-            model()
-              .steps.filter(s => selection.has(s.id))
-              .map(s => [s.id, { x: s.x, y: s.y, baseX: s.x, baseY: s.y }])
-          ),
         };
         handle.setPointerCapture?.(event.pointerId);
       } catch (err) {
@@ -3025,37 +3055,32 @@
         }
         return;
       }
-      if (!drag) return;
-      const dx = (event.clientX - drag.startX) / zoom,
-        dy = (event.clientY - drag.startY) / zoom;
-      const rows = Object.values(drag.group);
-      const mx = Math.max(
-        -Math.min(...rows.map(s => s.baseX)),
-        Math.min(4000 - Math.max(...rows.map(s => s.baseX)), dx)
-      );
-      const my = Math.max(
-        -Math.min(...rows.map(s => s.baseY)),
-        Math.min(4000 - Math.max(...rows.map(s => s.baseY)), dy)
-      );
-      drag.x = drag.baseX + mx;
-      drag.y = drag.baseY + my;
-      drag.moved = drag.moved || Math.abs(dx) + Math.abs(dy) > 4;
-      for (const [id, pos] of Object.entries(drag.group)) {
-        pos.x = pos.baseX + mx;
-        pos.y = pos.baseY + my;
-        const node = [...document.querySelectorAll('#rehearsalBoard [data-node]')].find(
-          n => n.dataset.node === id
-        );
-        if (node) {
-          node.style.left = pos.x + 'px';
-          node.style.top = pos.y + 'px';
-        }
-      }
+      if (!drag || drag.pointer !== event.pointerId || drag.owner !== a.owner()) return;
+      drag.dx = (event.clientX - drag.startX) / zoom;
+      drag.dy = (event.clientY - drag.startY) / zoom;
+      drag.moved ||= Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 4;
+      if (!drag.moved) return;
+      drag.preview = { ...drag.before };
+      E.moveSteps(drag.preview, drag.ids, drag.dx, drag.dy);
       const map = positions();
-      for (const edge of document.querySelectorAll('.rehearsal-edge,.ph-edge-hit')) {
-        const a = map.get(edge.dataset.from),
-          b = map.get(edge.dataset.to);
-        if (a && b) edge.setAttribute('d', E.path(a, b, E.connector(model(), a.id, b.id)));
+      for (const node of document.querySelectorAll('#rehearsalBoard [data-node]')) {
+        const pos = map.get(node.dataset.node);
+        if (!pos) continue;
+        node.style.left = pos.x + 'px';
+        node.style.top = pos.y + 'px';
+      }
+      for (const node of document.querySelectorAll(
+        '#rehearsalBoard :is(.rehearsal-edge,.ph-edge-hit,.ph-route-label)'
+      )) {
+        const from = map.get(node.dataset.from),
+          to = map.get(node.dataset.to);
+        if (!from || !to) continue;
+        const edge = E.connector(drag.preview, from.id, to.id);
+        if (node.classList.contains('ph-route-label')) {
+          const at = E.point(from, to, 0.5, edge);
+          node.setAttribute('x', at.x);
+          node.setAttribute('y', at.y - 8);
+        } else node.setAttribute('d', E.path(from, to, edge));
       }
       renderLinkHandles();
     });
@@ -3197,14 +3222,17 @@
         return;
       }
       const d = drag;
+      if (!d || d.pointer !== event.pointerId) return;
       drag = null;
-      if (!d) return;
       if (d.moved) {
         suppressClick = Date.now() + 400;
-        if (d.owner === a.owner() && d.process === model().id)
+        if (d.owner === a.owner() && d.before.id === model().id)
           try {
-            moveStep(d.id, d.x, d.y);
+            if (JSON.stringify(d.before) !== JSON.stringify(model()))
+              throw Error('The process changed while moving steps. Select them again.');
+            saveMutation(p => E.moveSteps(p, d.ids, d.dx, d.dy));
           } catch (err) {
+            a.render();
             a.tell(err.message, true);
           }
       }
@@ -3223,7 +3251,7 @@
       wire = null;
       clearWirePreview();
       if (marquee) {
-        selection = new Set(marquee.base);
+        selection = new Set(marquee.previous);
         marquee.element.remove();
         marquee = null;
         paintSelection();

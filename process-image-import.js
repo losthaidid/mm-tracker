@@ -16,6 +16,7 @@
     result: 'End / result',
     group: 'Subprocess group',
   };
+  const needsReview = edge => edge.uncertain || edge.routeUncertain;
 
   function install(a) {
     let current;
@@ -54,6 +55,7 @@
     function updateWarnings(run) {
       const model = run.model;
       const warnings = model ? E.review(run.model) : [];
+      const arrows = model ? model.edges.filter(needsReview).length : 0;
       for (const marker of run.dialog.querySelectorAll('[data-pi-mark]')) {
         const id = marker.dataset.piMark;
         marker.classList.toggle(
@@ -63,9 +65,26 @@
       }
       run.dialog.querySelector('[data-pi-warnings]').textContent = !model
         ? ''
-        : warnings.length
-          ? `${warnings.length} of ${model.steps.length} steps to review`
-          : `${model.steps.length} steps · ${model.edges.length} arrows`;
+        : [
+            `${model.steps.length} steps`,
+            `${model.edges.length} arrows`,
+            warnings.length && `${warnings.length} steps to review`,
+            arrows && `${arrows} arrows to review`,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+      const paths = run.dialog.querySelector('[data-pi-routes]');
+      if (model && run.raster)
+        paths.setAttribute('viewBox', `0 0 ${run.raster.width} ${run.raster.height}`);
+      paths.querySelector('g').innerHTML = (model?.edges || [])
+        .filter(edge => edge.route)
+        .map(edge => {
+          const { start, via, end } = edge.route;
+          const points = [start.point, ...via, end.point].map(pair => pair.join(',')).join(' ');
+          const focused = edge.from === run.selected || edge.to === run.selected;
+          return `<polyline class="${focused ? 'active' : ''} ${needsReview(edge) ? 'needs-review' : ''}" points="${points}" marker-end="url(#piRouteEnd)"/>`;
+        })
+        .join('');
       const panel = run.dialog.querySelector('[data-pi-step-review]');
       if (panel)
         panel.textContent = warnings.find(item => item.id === run.selected)?.items.join(' ') || '';
@@ -107,7 +126,7 @@
         <div class="pi-step-heading"><h4>Outgoing arrows</h4><button type="button" class="small" data-pi-act="add-edge" ${run.model.steps.length < 2 || outgoing.length >= 6 ? 'disabled' : ''}>Add arrow</button></div>
         ${outgoing
           .map(
-            edge => `<div class="pi-route ${edge.uncertain ? 'needs-review' : ''}" data-pi-edge="${escape(edge.id)}">
+            edge => `<div class="pi-route ${needsReview(edge) ? 'needs-review' : ''}" data-pi-edge="${escape(edge.id)}">
           ${row.type === 'decision' ? `<label>Branch label<input data-pi-edge-field="label" maxlength="120" value="${escape(edge.label)}"></label>` : ''}
           <label>Destination<select data-pi-edge-field="to"><option value="">Choose step</option>${choices(run, edge.to, row.id)}</select></label>
           <button type="button" class="small danger" data-pi-act="remove-edge">Remove arrow</button></div>`
@@ -132,7 +151,10 @@
               })
               .join('')
           : '';
-      if (!model) return;
+      if (!model) {
+        updateWarnings(run);
+        return;
+      }
       result.querySelector('[data-pi-name]').value = model.name;
       result.querySelector('[data-pi-start]').innerHTML = choices(run, model.start);
       result.querySelector('[data-pi-selected]').innerHTML = choices(run, run.selected);
@@ -222,9 +244,14 @@
           row => row.id === field.closest('[data-pi-edge]')?.dataset.piEdge
         );
         if (edge) {
-          edge[field.dataset.piEdgeField] = field.value;
+          const fieldName = field.dataset.piEdgeField;
+          if (fieldName === 'to' && edge.to !== field.value) {
+            delete edge.route;
+            edge.routeUncertain = false;
+          }
+          edge[fieldName] = field.value;
           edge.uncertain = false;
-          field.closest('[data-pi-edge]').classList.remove('needs-review');
+          field.closest('[data-pi-edge]').classList.toggle('needs-review', needsReview(edge));
           updateWarnings(run);
         }
       }
@@ -312,7 +339,7 @@
         <div class="pi-import-source"><label>Choose a flowchart<input type="file" data-pi-file accept="image/png,image/jpeg,image/webp"></label><p>Paste a flowchart here, or choose a PNG, JPEG, or WebP. The image stays on this device.</p></div>
         <p data-pi-status role="status"></p>
         <div class="pi-import-body">
-          <figure data-pi-picture hidden><figcaption>Choose a marker to check its step. <button type="button" class="small" data-pi-act="zoom" aria-pressed="false">Enlarge image</button></figcaption><div class="pi-picture"><img alt="Original flowchart"><div data-pi-markers></div></div></figure>
+          <figure data-pi-picture hidden><figcaption>Choose a step marker. Dashed arrows need review. <button type="button" class="small" data-pi-act="zoom" aria-pressed="false">Enlarge image</button></figcaption><div class="pi-picture"><img alt="Original flowchart"><svg data-pi-routes aria-hidden="true" preserveAspectRatio="none"><defs><marker id="piRouteEnd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#1771a7"/></marker></defs><g></g></svg><div data-pi-markers></div></div></figure>
           <section data-pi-result hidden><div class="pi-step-heading"><strong data-pi-warnings></strong><button type="button" class="small" data-pi-act="add-step">Add step</button></div>
             <label>Process name<input data-pi-name maxlength="200"></label>
             <div class="pi-fields"><label>Start at<select data-pi-start></select></label><label>Review step<select data-pi-selected></select></label></div>

@@ -245,6 +245,53 @@
     return strength;
   }
 
+  function attachment(box, horizontal, axis, anchor, side) {
+    return {
+      point: horizontal ? [anchor, axis] : [axis, anchor],
+      side: horizontal ? (side < 0 ? 'left' : 'right') : side < 0 ? 'top' : 'bottom',
+      offset: clamp(
+        horizontal
+          ? (axis - box.y) / Math.max(1, box.h - 1)
+          : (axis - box.x) / Math.max(1, box.w - 1),
+        0,
+        1
+      ),
+    };
+  }
+
+  function segmentRoute(source, target, links, segments, boxes) {
+    const start = source.line,
+      end = target.line,
+      previous = new Map([[start, null]]),
+      queue = [start];
+    for (let i = 0; i < queue.length && !previous.has(end); i++) {
+      const id = queue[i];
+      for (const next of links[id])
+        if (!previous.has(next)) {
+          previous.set(next, id);
+          queue.push(next);
+        }
+    }
+    const sequence = [];
+    for (let id = end; id !== null; id = previous.get(id)) sequence.unshift(segments[id]);
+    const via = [];
+    for (let i = 1; i < sequence.length; i++) {
+      const a = sequence[i - 1],
+        b = sequence[i];
+      if (a.horizontal !== b.horizontal)
+        via.push(a.horizontal ? [b.axis, a.axis] : [a.axis, b.axis]);
+    }
+    const anchor = port =>
+      attachment(
+        boxes[port.index],
+        port.segment.horizontal,
+        port.segment.axis,
+        port.anchor,
+        port.side
+      );
+    return { start: anchor(source), end: anchor(target), via, orthogonal: true };
+  }
+
   function trace(raster, boxes, lines, frame) {
     const { width, height } = raster;
     const tolerance = clamp(Math.round(Math.min(width, height) / 200), 3, 7);
@@ -284,7 +331,7 @@
       throw Error(
         'This image has too many line fragments. Crop it to the flowchart and try again.'
       );
-    const ports = segments.map(segment =>
+    const ports = segments.map((segment, line) =>
       boxes.flatMap((box, index) => {
         const edge = edgeOf(box, segment.horizontal, segment.axis);
         if (!edge) return [];
@@ -295,6 +342,7 @@
               index,
               strength: arrowStrength(raster, segment, lo - 1, -1),
               segment,
+              line,
               anchor: lo,
               side: -1,
             },
@@ -305,6 +353,7 @@
               index,
               strength: arrowStrength(raster, segment, hi + 1, 1),
               segment,
+              line,
               anchor: hi,
               side: 1,
             },
@@ -336,8 +385,25 @@
           Math.min(Math.abs(v.start - h.axis), Math.abs(v.end - h.axis)) <= tolerance)
       );
     };
+    const links = segments.map(() => []);
+    for (let a = 0; a < segments.length; a++)
+      for (let b = a + 1; b < segments.length; b++)
+        if (joins(segments[a], segments[b])) {
+          links[a].push(b);
+          links[b].push(a);
+        }
     const remaining = new Set(segments.keys()),
       candidates = [];
+    function candidate(source, target, uncertain) {
+      const route = segmentRoute(source, target, links, segments, boxes);
+      candidates.push({
+        source: source.index,
+        target: target.index,
+        port: source,
+        route,
+        uncertain: uncertain || route.via.length > 8,
+      });
+    }
     while (remaining.size) {
       const seed = remaining.values().next().value;
       remaining.delete(seed);
@@ -348,11 +414,7 @@
         for (const port of ports[index])
           if (!found.has(port.index) || port.strength > found.get(port.index).strength)
             found.set(port.index, port);
-        for (const other of remaining) {
-          if (!joins(segments[index], segments[other])) continue;
-          remaining.delete(other);
-          walk.push(other);
-        }
+        for (const other of links[index]) if (remaining.delete(other)) walk.push(other);
       }
       if (found.size < 2 || found.size > 5) continue;
       const endpoints = [...found.values()].sort((a, b) => b.strength - a.strength);
@@ -361,24 +423,14 @@
         for (const target of strong)
           for (const source of endpoints) {
             if (source.strength < 3)
-              candidates.push({
-                source: source.index,
-                target: target.index,
-                port: source,
-                uncertain: found.size > 2 || target.strength < 4,
-              });
+              candidate(source, target, found.size > 2 || target.strength < 4);
           }
       } else if (found.size === 2) {
         const [a, b] = endpoints;
         const certain = a.strength >= b.strength + 2;
         const target = certain || a.index > b.index ? a : b;
         const source = target === a ? b : a;
-        candidates.push({
-          source: source.index,
-          target: target.index,
-          port: source,
-          uncertain: !certain,
-        });
+        candidate(source, target, !certain);
       }
     }
     const edges = new Map();
@@ -386,7 +438,11 @@
       const key = `${edge.source}:${edge.target}`;
       if (!edges.has(key) || !edge.uncertain) edges.set(key, edge);
     }
-    return straightConnections(raster, boxes, [...edges.values()]);
+    return rasterConnections(
+      raster,
+      boxes,
+      straightConnections(raster, boxes, [...edges.values()])
+    );
   }
 
   function straightConnections(raster, boxes, edges) {
@@ -449,13 +505,172 @@
         if (seen < length * 0.42 || (Math.max(fromHead, toHead) < 2 && seen < length * 0.73))
           continue;
         const backwards = fromHead > toHead + 1;
+        const start = attachment(box, horizontal, axis, a, 1),
+          end = attachment(boxes[target], horizontal, axis, b, -1);
         edges.push({
           source: backwards ? target : source,
           target: backwards ? source : target,
           port: { segment, anchor: backwards ? b : a, side: backwards ? -1 : 1 },
+          route: {
+            start: backwards ? end : start,
+            end: backwards ? start : end,
+            via: [],
+            orthogonal: true,
+          },
           uncertain: true,
         });
       }
+    }
+    return edges;
+  }
+
+  function simplify(points, tolerance) {
+    const first = points[0],
+      last = points.at(-1),
+      dx = last[0] - first[0],
+      dy = last[1] - first[1],
+      length = dx * dx + dy * dy;
+    let split = 0,
+      furthest = tolerance;
+    for (let i = 1; i < points.length - 1; i++) {
+      const x = points[i][0] - first[0],
+        y = points[i][1] - first[1],
+        t = length ? clamp((x * dx + y * dy) / length, 0, 1) : 0,
+        distance = Math.hypot(x - t * dx, y - t * dy);
+      if (distance > furthest) {
+        split = i;
+        furthest = distance;
+      }
+    }
+    return split
+      ? [
+          ...simplify(points.slice(0, split + 1), tolerance).slice(0, -1),
+          ...simplify(points.slice(split), tolerance),
+        ]
+      : [first, last];
+  }
+
+  // A connected line with two outline contacts can also follow diagonals or curves.
+  // Require a visible arrowhead to distinguish those lines from layout and other markings.
+  function rasterConnections(raster, boxes, edges) {
+    const { width, height, pixels } = raster;
+    const margin = Math.max(2, Math.round(Math.min(width, height) / 550));
+    const ink = pixels.map(value => (value < 145 ? 1 : 0));
+    const queue = new Int32Array(ink.length);
+    const parent = new Int32Array(ink.length);
+    const point = id => [id % width, Math.floor(id / width)];
+    for (const box of boxes) {
+      for (let y = Math.max(0, box.y - margin); y < Math.min(height, box.y + box.h + margin); y++) {
+        const spans = box.spans.slice(Math.max(0, y - box.y - margin), y - box.y + margin + 1);
+        const a = Math.max(0, Math.min(...spans.map(span => span[0])) - margin),
+          b = Math.min(width - 1, Math.max(...spans.map(span => span[1])) + margin);
+        if (a <= b) ink.fill(0, at(a, y, width), at(b, y, width) + 1);
+      }
+    }
+    function visit(seed, from, to, findPath = false) {
+      queue[0] = seed;
+      ink[seed] = to;
+      let count = 1;
+      for (let i = 0; i < count; i++) {
+        const id = queue[i],
+          [x, y] = point(id);
+        for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++)
+          for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+            const next = at(nx, ny, width);
+            if (ink[next] !== from) continue;
+            ink[next] = to;
+            queue[count++] = next;
+            if (findPath) parent[next] = id;
+          }
+      }
+      return count;
+    }
+    const near = margin * 3 + 1;
+    function contact(box, count) {
+      let best = null;
+      let distance = near + 1;
+      for (let i = 0; i < count; i++) {
+        const id = queue[i],
+          [x, y] = point(id);
+        if (
+          x < box.x - near ||
+          x > box.x + box.w + near ||
+          y < box.y - near ||
+          y > box.y + box.h + near
+        )
+          continue;
+        for (const horizontal of [true, false]) {
+          const axis = horizontal ? y : x,
+            across = horizontal ? x : y,
+            span = edgeOf(box, horizontal, axis);
+          if (!span) continue;
+          for (let end = 0; end < 2; end++) {
+            const gap = Math.abs(span[end] - across);
+            if (gap >= distance) continue;
+            best = { id, anchor: attachment(box, horizontal, axis, span[end], end ? 1 : -1) };
+            distance = gap;
+          }
+        }
+      }
+      return best;
+    }
+    function head(path, first) {
+      const [x, y] = first ? path[0] : path.at(-1);
+      const [a, b] = first
+        ? path[Math.min(9, path.length - 1)]
+        : path[Math.max(0, path.length - 10)];
+      const length = Math.hypot(a - x, b - y);
+      if (!length) return 0;
+      const dx = (a - x) / length,
+        dy = (b - y) / length;
+      const dark = (d, offset) => {
+        const nx = Math.round(x + dx * d - dy * offset),
+          ny = Math.round(y + dy * d + dx * offset);
+        return nx >= 0 && ny >= 0 && nx < width && ny < height && ink[at(nx, ny, width)] >= 2;
+      };
+      let strength = 0;
+      for (let d = 0; d < 7; d++) if (dark(d, 2) && dark(d, -2)) strength++;
+      return strength;
+    }
+    for (let seed = 0; seed < ink.length; seed++) {
+      if (ink[seed] !== 1) continue;
+      const count = visit(seed, 1, 2);
+      if (count < 14 || count > Math.min(6500, ink.length * 0.05)) continue;
+      const contacts = boxes.flatMap((box, index) => {
+        const end = contact(box, count);
+        return end ? [{ ...end, index }] : [];
+      });
+      if (contacts.length !== 2) continue;
+      let [from, to] = contacts;
+      if (
+        from.id === to.id ||
+        edges.some(
+          edge =>
+            (edge.source === from.index && edge.target === to.index) ||
+            (edge.source === to.index && edge.target === from.index)
+        )
+      )
+        continue;
+      visit(from.id, 2, 3, true);
+      const path = [];
+      for (let id = to.id; id !== from.id; id = parent[id]) path.push(point(id));
+      path.push(point(from.id));
+      path.reverse();
+      if (path.length < 12) continue;
+      const a = head(path, true),
+        b = head(path, false);
+      if (Math.abs(a - b) < 2) continue;
+      if (a > b) {
+        [from, to] = [to, from];
+        path.reverse();
+      }
+      const via = simplify([from.anchor.point, ...path, to.anchor.point], 2.5).slice(1, -1);
+      edges.push({
+        source: from.index,
+        target: to.index,
+        route: { start: from.anchor, end: to.anchor, via, orthogonal: false },
+        uncertain: true,
+      });
     }
     return edges;
   }
@@ -493,6 +708,7 @@
   }
 
   function labelRegion(edge, target, width) {
+    if (!edge.port) return null;
     const { segment, side, anchor } = edge.port;
     const unit = Math.max(1, width / 716);
     const nearby = Math.abs((side > 0 ? segment.end : segment.start) - anchor);
@@ -814,6 +1030,8 @@
       from: steps[item.source].id,
       to: steps[item.target].id,
       label: readings.labels[index] || '',
+      route: item.route,
+      routeUncertain: Boolean(item.uncertain),
       uncertain: item.uncertain,
     }));
     const connectors = new Map();
@@ -845,14 +1063,32 @@
       edges = edges.filter(edge => edge !== exits[0]);
       path.to = exits[0].to;
       path.uncertain ||= exits[0].uncertain;
+      if (path.route && exits[0].route) {
+        const end = exits[0].route;
+        path.route = {
+          start: path.route.start,
+          end: end.end,
+          via: [...path.route.via, path.route.end.point, end.start.point, ...end.via],
+          orthogonal: false,
+        };
+        path.routeUncertain = true;
+        path.uncertain = true;
+      } else delete path.route;
       pair.forEach(id => folded.add(id));
     }
     const visible = steps.filter(step => !folded.has(step.id));
+    function reverse(edge) {
+      [edge.from, edge.to] = [edge.to, edge.from];
+      if (edge.route) {
+        const { start, end, via } = edge.route;
+        edge.route = { ...edge.route, start: end, end: start, via: [...via].reverse() };
+      }
+    }
     for (const edge of edges) {
       const source = visible.find(row => row.id === edge.from);
       const target = visible.find(row => row.id === edge.to);
       if (edge.uncertain && target?.type === 'decision' && /cancel|revers/i.test(source?.title)) {
-        [edge.from, edge.to] = [edge.to, edge.from];
+        reverse(edge);
         continue;
       }
       if (
@@ -862,7 +1098,7 @@
         !/cancel|revers/i.test(source?.title) &&
         edges.some(next => next.from === source?.id && next.to !== target?.id)
       )
-        [edge.from, edge.to] = [edge.to, edge.from];
+        reverse(edge);
     }
     edges = edges.filter(
       (edge, index, all) =>
@@ -970,10 +1206,103 @@
       if (!outgoing.length && step.type !== 'result') items.push('No outgoing arrow detected.');
       if (step.type === 'decision' && outgoing.length < 2)
         items.push('Check for a missing decision branch.');
-      if (outgoing.some(edge => edge.uncertain))
+      if (outgoing.some(edge => edge.uncertain || edge.routeUncertain))
         items.push('Verify the highlighted arrows or branch labels.');
       return items.length ? [{ id: step.id, items }] : [];
     });
+  }
+
+  function imageLayout(model, steps) {
+    const detected = model.steps.filter(row => row.box);
+    if (!detected.length) return null;
+    const centers = detected.map(row => center(row.box));
+    const via = model.edges.flatMap(edge => edge.route?.via || []);
+    const sizes = axis => detected.map(row => row.box[axis]).sort((a, b) => a - b);
+    const widths = sizes('w'),
+      heights = sizes('h');
+    const scale = [
+      250 / widths[Math.floor(widths.length / 2)],
+      150 / heights[Math.floor(heights.length / 2)],
+    ];
+    for (let i = 0; i < centers.length; i++)
+      for (let j = i + 1; j < centers.length; j++) {
+        const dx = Math.abs(centers[i][0] - centers[j][0]),
+          dy = Math.abs(centers[i][1] - centers[j][1]);
+        if (dx * scale[0] >= 232 || dy * scale[1] >= 122 || (!dx && !dy)) continue;
+        if (
+          dx / (detected[i].box.w + detected[j].box.w) >=
+          dy / (detected[i].box.h + detected[j].box.h)
+        )
+          scale[0] = Math.max(scale[0], 232 / dx);
+        else scale[1] = Math.max(scale[1], 122 / dy);
+      }
+    const min = [0, 1].map(axis =>
+      Math.min(...detected.map(row => row.box[axis ? 'y' : 'x']), ...via.map(point => point[axis]))
+    );
+    for (const axis of [0, 1]) {
+      const span = Math.max(...centers.map(point => point[axis])) - min[axis];
+      const outerSpan = Math.max(min[axis], ...via.map(point => point[axis])) - min[axis];
+      if (span) scale[axis] = Math.min(scale[axis], 3930 / span);
+      if (outerSpan) scale[axis] = Math.min(scale[axis], 7820 / outerSpan);
+    }
+    const project = ([x, y]) => ({
+      x: 160 + (x - min[0]) * scale[0],
+      y: 105 + (y - min[1]) * scale[1],
+    });
+    const placed = [];
+    const extra = [];
+    model.steps.forEach((row, i) => {
+      const step = steps[i];
+      if (!row.box) {
+        extra.push(step);
+        return;
+      }
+      const { x, y } = project(center(row.box));
+      step.x = Math.round(x - 105);
+      step.y = Math.round(y - 50);
+      placed.push(step);
+    });
+    let slot = 0;
+    for (const step of extra) {
+      do {
+        step.x = 50 + (slot % 16) * 250;
+        step.y = 55 + Math.floor(slot / 16) * 145;
+        slot++;
+      } while (
+        placed.some(other => Math.abs(other.x - step.x) < 232 && Math.abs(other.y - step.y) < 122)
+      );
+      placed.push(step);
+    }
+    return project;
+  }
+
+  function routedConnector(edge, from, to, project) {
+    const { start, end, via, orthogonal } = edge.route;
+    const anchors = [start, end].map(({ side, offset }) => ({ side, offset }));
+    const points = via.map(project);
+    const art = root.WorkHubProcessCanvasArt;
+    if (art && orthogonal && points.length) {
+      for (const [anchor, step, point] of [
+        [anchors[0], from, points[0]],
+        [anchors[1], to, points.at(-1)],
+      ]) {
+        const snapped = art.anchor(step, anchor);
+        if (anchor.side === 'left' || anchor.side === 'right') point.y = snapped.y;
+        else point.x = snapped.x;
+      }
+    }
+    const bends =
+      points.length <= 8
+        ? points
+        : Array.from({ length: 8 }, (_, i) => points[Math.round((i * (points.length - 1)) / 7)]);
+    return {
+      from: from.id,
+      to: to.id,
+      style: 'straight',
+      start: anchors[0],
+      end: anchors[1],
+      via: bends.map(({ x, y }) => ({ x: clamp(x, 0, 8000), y: clamp(y, 0, 8000) })),
+    };
   }
 
   function build(model, engine, { uid, at }) {
@@ -1030,32 +1359,15 @@
       }
       return step;
     });
-    const points = model.steps.map(step => step.box && center(step.box));
-    const places = (axis, distance) => {
-      const centers = [];
-      for (const value of points.map(point => point[axis]).sort((a, b) => a - b))
-        if (!centers.length || value - centers.at(-1) >= distance) centers.push(value);
-      return points.map(point =>
-        centers.reduce(
-          (best, value, i) =>
-            Math.abs(point[axis] - value) < Math.abs(point[axis] - centers[best]) ? i : best,
-          0
-        )
+    const project = imageLayout(model, p.steps);
+    if (!project) return engine.layout(p);
+    const steps = new Map(p.steps.map(step => [step.id, step]));
+    p.connectors = model.edges
+      .filter(edge => edge.route && ids.has(edge.from) && ids.has(edge.to))
+      .map(edge =>
+        routedConnector(edge, steps.get(ids.get(edge.from)), steps.get(ids.get(edge.to)), project)
       );
-    };
-    if (points.every(Boolean)) {
-      const cols = places(0, Math.max(18, Math.min(...model.steps.map(step => step.box.w)) * 0.48));
-      const rows = places(1, Math.max(13, Math.min(...model.steps.map(step => step.box.h)) * 0.68));
-      const keys = new Set(cols.map((col, i) => `${col}:${rows[i]}`));
-      if (keys.size === points.length && Math.max(...cols) <= 15 && Math.max(...rows) <= 24) {
-        p.steps.forEach((step, index) => {
-          step.x = 50 + cols[index] * 250;
-          step.y = 55 + rows[index] * 155;
-        });
-        return p;
-      }
-    }
-    return engine.layout(p);
+    return p;
   }
 
   root.WorkHubProcessImageEngine = {

@@ -1066,7 +1066,8 @@
         a.freezeCamera?.();
         const before = a.canvas.model();
         if (tool === 'select' && !stepId && !markId && !port) {
-          const base = e.shiftKey || e.ctrlKey || e.metaKey ? [...nodes] : [];
+          const previous = [...nodes];
+          const base = e.shiftKey || e.ctrlKey || e.metaKey ? previous : [];
           nodes = new Set(base);
           selected = node = '';
           gesture = {
@@ -1075,6 +1076,7 @@
             start: point,
             client: [e.clientX, e.clientY],
             base,
+            previous,
           };
           try {
             stage.setPointerCapture(e.pointerId);
@@ -1302,27 +1304,8 @@
           if (m.type === 'arrow') m.points = [m.points[0], pt];
           else if (m.points.length < 300) m.points.push(pt);
         } else if (gesture.kind === 'node') {
-          const moving = new Set(gesture.nodes);
-          for (const id of gesture.nodes)
-            for (const child of descendants(gesture.original, id)) moving.add(child);
-          const originals = gesture.original.steps.filter(s => moving.has(s.id)),
-            mx = A.clamp(
-              dx,
-              -Math.min(...originals.map(s => s.x)),
-              4000 - Math.max(...originals.map(s => s.x))
-            ),
-            my = A.clamp(
-              dy,
-              -Math.min(...originals.map(s => s.y)),
-              4000 - Math.max(...originals.map(s => s.y))
-            );
-          for (const row of draft.steps)
-            if (moving.has(row.id)) {
-              const old = originals.find(s => s.id === row.id);
-              row.x = old.x + mx;
-              row.y = old.y + my;
-              if (row.stackParent && !moving.has(row.stackParent)) delete row.stackParent;
-            }
+          draft = { ...gesture.original };
+          E.moveSteps(draft, gesture.nodes, dx, dy);
         } else {
           const old = gesture.original.annotations.find(m => m.id === gesture.mark),
             at = draft.annotations.findIndex(m => m.id === gesture.mark);
@@ -1345,7 +1328,7 @@
         card.removeAttribute('data-wire-target');
       dropPreview?.remove();
       dropPreview = null;
-      if (gesture?.kind === 'marquee') nodes = new Set(gesture.base);
+      if (gesture?.kind === 'marquee') nodes = new Set(gesture.previous);
       if (gesture?.kind === 'connection')
         selectedEdge = { from: gesture.edge.from, to: gesture.edge.to };
       gesture = null;
@@ -1666,7 +1649,7 @@
         if (e.key === 'Escape' && (gesture || editor)) {
           e.preventDefault();
           e.stopImmediatePropagation();
-          if (gesture?.kind === 'marquee') nodes = new Set(gesture.base);
+          if (gesture?.kind === 'marquee') nodes = new Set(gesture.previous);
           cleanDraft();
           return;
         }

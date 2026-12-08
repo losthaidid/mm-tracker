@@ -462,6 +462,47 @@ test('Canvas selection: normal and full editor canvases select steps with a marq
  await h.click('edit-process');assert.equal(h.ui.snapshot().mode,'full');await h.click('select-all');assert.equal(h.ui.snapshot().selection.length,h.ui.model().steps.length);
  h.document.getElementById('rehearsalViewport').dispatchEvent(new h.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.equal(h.ui.snapshot().selection.length,0);
 });
+test('Canvas selection: a draft can box-select part of a flow, move its bends, delete the group and undo',async t=>{
+ const h=hub(t), p=liveFlow(h);
+ const [first,last,unselected]=p.steps;
+ h.E.setConnector(p,{from:first.id,to:last.id,style:'straight',start:{side:'bottom',offset:.25},end:{side:'left',offset:.75},via:[{x:250,y:174}]});
+ loadFlow(h,p);
+ const geometry=()=>{
+  const board=h.document.getElementById('rehearsalBoard');board.getBoundingClientRect=()=>({left:0,top:0});
+  return board;
+ };
+ let board=geometry();
+ const shiftStart=new h.window.MouseEvent('pointerdown',{bubbles:true,button:0,shiftKey:true,clientX:10,clientY:25});
+ Object.defineProperty(shiftStart,'pointerId',{value:41});
+ board.dispatchEvent(shiftStart);
+ presenterPointer(h,board,'pointermove',540,180);presenterPointer(h,board,'pointerup',540,180);
+ assert.deepEqual(copy(h.ui.snapshot().selection),[first.id,last.id]);
+ assert.equal(h.writes.length,0);
+ await h.click('edit-process');
+ assert.equal(h.document.querySelector('[data-rehearsal="select-mode"]').getAttribute('aria-pressed'),'true');
+ board=geometry();
+ presenterPointer(h,board,'pointerdown',540,180);presenterPointer(h,board,'pointermove',10,25);presenterPointer(h,board,'pointerup',10,25);
+ assert.deepEqual(copy(h.ui.snapshot().selection),[first.id,last.id]);
+ const edge=()=>h.document.querySelector('.rehearsal-edge[data-from="'+first.id+'"][data-to="'+last.id+'"]');
+ const initialPath=edge().getAttribute('d');
+ const card=board.querySelector('[data-node="'+first.id+'"] .rehearsal-node-main');
+ presenterPointer(h,card,'pointerdown',first.x+70,first.y+40);
+ presenterPointer(h,board,'pointermove',first.x+100,first.y+60);
+ assert.notEqual(edge().getAttribute('d'),initialPath);
+ presenterPointer(h,board,'pointerup',first.x+100,first.y+60);
+ const moved=copy(h.ui.model());
+ assert.equal(moved.steps[0].x,first.x+30);
+ assert.equal(moved.steps[1].y,last.y+20);
+ assert.equal(moved.steps[2].x,unselected.x);
+ assert.deepEqual(moved.connectors[0].via,[{x:280,y:194}]);
+ await h.click('delete-steps');
+ assert.deepEqual(copy(h.ui.model().steps.map(step=>step.id)),copy(p.steps.slice(2).map(step=>step.id)));
+ assert.equal(h.ui.model().connectors.length,0);
+ await h.click('undo-canvas');
+ assert.deepEqual(copy(h.ui.model().steps),moved.steps);
+ assert.deepEqual(copy(h.ui.model().connectors),moved.connectors);
+ assert.equal(h.writes.length,0);
+});
 test('Canvas selection: presenter marquee stays private, selects in both drag directions and group moves save once with undo',async t=>{
  const h=await richPresenter(t);h.tool('select');h.geometry();const before=copy(h.ui.model()),writes=h.writes.length;
  presenterPointer(h,h.host,'pointerdown',0,0);presenterPointer(h,h.host,'pointermove',4500,4500);
@@ -920,6 +961,18 @@ test('Process Hub swimlanes group steps by owner and expose cross-role handoffs 
   const labels = [...view.querySelectorAll('h3')].map(heading => heading.textContent);
   assert.ok(labels.includes('Requester'));
   assert.ok(labels.includes('Reviewer'));
+  function matchLegend() {
+    const colors = new Map([...h.document.querySelectorAll('.ph-lane-legend li')]
+      .map(item => [item.textContent, item.style.getPropertyValue('--ph-lane-color')]));
+    assert.deepEqual([...colors.keys()].sort(), [...labels].sort());
+    assert.equal(new Set(colors.values()).size, colors.size);
+    for (const node of h.document.querySelectorAll('#rehearsalBoard [data-node]')) {
+      const lane = node.dataset.swimlane;
+      assert.equal(node.querySelector('.ph-node-lane').textContent, lane);
+      assert.equal(node.style.getPropertyValue('--ph-lane-color'), colors.get(lane));
+    }
+  }
+  matchLegend();
   const start = view.querySelector('[data-current]');
   assert.ok(start);
   const handoff = start.querySelector('[data-rehearsal="lane-jump"]');
@@ -930,4 +983,5 @@ test('Process Hub swimlanes group steps by owner and expose cross-role handoffs 
   assert.equal(h.writes.length, 1);
   h.ui.setMode('present', false);
   assert.equal(h.document.querySelector('.whx-lanes'), null);
+  matchLegend();
 });

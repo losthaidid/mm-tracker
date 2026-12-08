@@ -3,12 +3,13 @@ import { test } from 'node:test';
 
 globalThis.window = globalThis;
 await import('../rehearsal-engine.js');
+await import('../process-canvas-art.js');
 await import('../process-image-engine.js');
 
 const I = globalThis.WorkHubProcessImageEngine;
 const R = globalThis.WorkHubRehearsalEngine;
 
-function diagram() {
+function diagram({ offCenter = false } = {}) {
   const width = 440, height = 390;
   const pixels = new Uint8Array(width * height).fill(255);
   function line([x, y], [tx, ty]) {
@@ -38,8 +39,9 @@ function diagram() {
   arrow(146,187,0,1);
   path([[146,244],[146,301]]);
   arrow(146,301,0,1);
-  path([[189,216],[275,216]]);
-  arrow(275,216,1,0);
+  const split = offCenter ? 203 : 216;
+  path([[offCenter ? 168 : 189,split],[275,split]]);
+  arrow(275,split,1,0);
   path([[316,195],[316,126],[187,126]]);
   arrow(187,126,-1,0);
   return {width,height,pixels};
@@ -65,6 +67,72 @@ test('shape and arrow tracing keeps a correction loop and a forward branch', () 
   assert.deepEqual(decision.decision.answers.map(row => row.label), ['Yes','No']);
   assert.equal(process.steps[3].next, process.steps[1].id);
   assert.deepEqual(R.plan(process, process.scenarios[0]).entries.map(entry=>entry.id), [0,1,2,4].map(i=>process.steps[i].id));
+});
+
+test('detected branches keep off-center attachments, and return arrows retain editable bends', () => {
+  const layout = I.inspect(diagram({ offCenter: true }));
+  const readings = ['Start', 'Post receipt', 'GR correct?', 'Cancel receipt', 'End'];
+  const model = I.draftFromReadings(layout, {
+    steps: readings.map(text => ({ text, confidence: 99 })),
+    name: 'Off-center flow',
+    lanes: [],
+    notes: {},
+    labels: [],
+  });
+  const branch = model.edges.find(edge => edge.from === '3' && edge.to === '4');
+  assert.ok(branch?.route);
+  assert.equal(branch.route.start.side, 'right');
+  assert.equal(branch.route.end.side, 'left');
+  assert.ok(branch.route.start.offset > 0.18 && branch.route.start.offset < 0.33);
+  assert.ok(branch.route.end.offset < 0.25);
+  const loop = model.edges.find(edge => edge.from === '4' && edge.to === '2');
+  assert.ok(loop.route.via.some(([x,y]) => Math.abs(x - 316) <= 2 && Math.abs(y - 126) <= 2));
+  model.steps.push({ id:'6', type:'task', title:'Manual step', owner:'', tcode:'', notes:'', checks:[] });
+  let id = 0;
+  const p = I.build(model, R, { uid: () => String(++id), at: '2026-12-08T00:00:00.000Z' });
+  const [ , to, , from ] = p.steps;
+  const savedLoop = R.connector(p, from.id, to.id);
+  assert.equal(savedLoop.style, 'straight');
+  assert.equal(savedLoop.start.side, 'top');
+  assert.equal(savedLoop.end.side, 'right');
+  assert.equal(savedLoop.via.length, 1);
+  const art = globalThis.WorkHubProcessCanvasArt;
+  const endpoints = art.linkGeometry(from, to, savedLoop);
+  assert.equal(savedLoop.via[0].x, endpoints.start.x);
+  assert.equal(savedLoop.via[0].y, endpoints.end.y);
+  const data = { workhub: {} };
+  R.upgrade(data);
+  R.store(data, p);
+  R.validate(data);
+  assert.deepEqual(R.library(data)[0].connectors, p.connectors);
+});
+
+test('a diagonal arrow keeps its direction and two different outline positions', () => {
+  const width = 360, height = 270;
+  const pixels = new Uint8Array(width * height).fill(255);
+  const line = (x, y, a, b) => {
+    const length = Math.max(Math.abs(a - x), Math.abs(b - y));
+    for (let i = 0; i <= length; i++)
+      pixels[width * Math.round(y + (b - y) * i / length) + Math.round(x + (a - x) * i / length)] = 0;
+  };
+  for (const [x, y] of [[45, 56], [240, 175]]) {
+    line(x, y, x + 70, y);
+    line(x + 70, y, x + 70, y + 40);
+    line(x + 70, y + 40, x, y + 40);
+    line(x, y + 40, x, y);
+  }
+  line(115, 76, 239, 196);
+  for (let i = 2; i <= 12; i++) {
+    const spread = Math.round(i * 0.44);
+    line(240 - i - spread, 196 - i + spread, 240 - i + spread, 196 - i - spread);
+  }
+  const layout = I.inspect({ width, height, pixels });
+  assert.equal(layout.boxes.length, 2);
+  const edge = layout.edges.find(edge => edge.source === 0 && edge.target === 1);
+  assert.ok(edge?.route);
+  assert.equal(edge.route.start.side, 'right');
+  assert.equal(edge.route.end.side, 'left');
+  assert.equal(edge.route.orthogonal, false);
 });
 
 test('review preserves multi-code references and joins a lettered connector pair', () => {

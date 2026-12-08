@@ -408,6 +408,41 @@
     if (targets.length >= p.steps.length) throw Error('Keep at least one process step.');
     for (const id of targets) removeStep(p, id);
   }
+  function moveSteps(p, ids, dx, dy) {
+    const moving = new Set(ids);
+    let previous = 0;
+    while (previous !== moving.size) {
+      previous = moving.size;
+      for (const step of p.steps) if (moving.has(step.stackParent)) moving.add(step.id);
+    }
+    const rows = p.steps.filter(step => moving.has(step.id));
+    if (!rows.length) return;
+    const internal = edge => moving.has(edge.from) && moving.has(edge.to);
+    const bends = (p.connectors || []).filter(internal).flatMap(edge => edge.via);
+    const limit = (axis, amount) =>
+      Math.max(
+        -Math.min(...rows.map(step => step[axis]), ...bends.map(point => point[axis])),
+        Math.min(
+          4000 - Math.max(...rows.map(step => step[axis])),
+          8000 - Math.max(0, ...bends.map(point => point[axis])),
+          amount
+        )
+      );
+    const x = limit('x', dx),
+      y = limit('y', dy);
+    p.steps = p.steps.map(step => {
+      if (!moving.has(step.id)) return step;
+      const next = { ...step, x: step.x + x, y: step.y + y };
+      if (next.stackParent && !moving.has(next.stackParent)) delete next.stackParent;
+      return next;
+    });
+    if (bends.length)
+      p.connectors = p.connectors.map(edge =>
+        internal(edge) && edge.via.length
+          ? { ...edge, via: edge.via.map(point => ({ x: point.x + x, y: point.y + y })) }
+          : edge
+      );
+  }
   const BASE_TIME = '1970-01-01T00:00:00.000Z';
   const stamp = v => text(v, 50) && !!v && Number.isFinite(Date.parse(v));
   const link = v => v === '' || (text(v, 2000) && /^https?:\/\/[^\s<>"]+$/i.test(v));
@@ -1137,6 +1172,7 @@
     reconnect,
     removeStep,
     removeSteps,
+    moveSteps,
     upgrade,
     validate,
     values,

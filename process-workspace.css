@@ -171,6 +171,48 @@
   position: relative;
   isolation: isolate;
 }
+#rehearsalRoot .ph-lane-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--ph-line);
+  background: var(--ph-surface);
+  color: var(--ph-ink);
+  font-size: 11px;
+}
+#rehearsalRoot .ph-lane-legend ul {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 2px;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+#rehearsalRoot .ph-lane-legend li {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--ph-line);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ph-lane-color) 9%, var(--ph-surface));
+}
+#rehearsalRoot .ph-lane-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 3px;
+  background: var(--ph-lane-color);
+}
+#rehearsalRoot .whx-lane h3 .ph-lane-swatch {
+  margin-inline-end: 6px;
+}
 #rehearsalRoot .rehearsal-viewport {
   height: clamp(620px, 76dvh, 1200px);
   max-height: none;
@@ -209,6 +251,24 @@
 #rehearsalRoot .rehearsal-node-main {
   padding-left: 21px;
   padding-right: 17px;
+}
+#rehearsalRoot .rehearsal-node[data-swimlane] .rehearsal-node-main {
+  padding-block: 9px;
+  background: linear-gradient(
+    90deg,
+    var(--ph-lane-color) 4px,
+    color-mix(in srgb, var(--ph-lane-color) 11%, transparent) 4px
+  );
+}
+#rehearsalRoot .rehearsal-node[data-swimlane] .rehearsal-node-main > span:last-child {
+  gap: 2px;
+}
+#rehearsalRoot .ph-node-lane {
+  overflow: hidden;
+  color: var(--ph-muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #rehearsalRoot .rehearsal-node-main strong {
   font: 650 13px/1.45 system-ui;
