@@ -1,7 +1,7 @@
 /* Selected work -> frozen preview -> local PDF or private Google Drive file. */
 (function (root) {
   'use strict';
-  const E = root.WorkHubHandoverEngine;
+  const E = root.WorkHubHandoverEngine, Layout = root.WorkHubHandoverLayout;
   const esc = s =>
     String(s ?? '').replace(
       /[&<>"']/g,
@@ -39,6 +39,7 @@
         to: '',
         summary: '',
         layout: 'detailed',
+        preset: null,
         context: true,
         time: true,
         notes: true,
@@ -56,7 +57,10 @@
       if (currentEditor(draft)) a.closeModal();
     }
     function sync() {
+      Layout?.sync();
       const next = a.ready() ? a.owner() : '';
+      const settings = document.getElementById('handoverLayoutSettings');
+      if (settings) settings.hidden = !next || !can('handover', 'export');
       if (owner !== next || generation !== a.generation()) {
         owner = next;
         generation = a.generation();
@@ -140,7 +144,7 @@
             .sort((x, y) => y.createdAt.localeCompare(x.createdAt))
             .slice(0, 5)
         : [];
-      return `<section class="df-room ho-room"><header class="df-hero ho-hero"><div><span class="hub-kicker">A CLEAR NEXT CHAPTER</span><h2>Leave the work in good hands.</h2><p>Choose the records that matter. Add context, review a dated snapshot, and take a Handover pack with you.</p></div><div class="df-hero-symbol" aria-hidden="true">▥<span>✓</span></div></header><div class="ho-workflow"><span class="${!pack ? 'current' : ''}"><b>1</b> Choose work</span><span class="${pack ? 'current' : ''}"><b>2</b> Preview &amp; edit</span><span><b>3</b> Download or share</span></div><div class="ho-layout"><section class="df-panel"><div class="df-bar"><div><h3>Build your pack</h3><p class="muted">Tasks, tickets, project items and follow-ups. Each child keeps its own notes, feedback and parent reference.</p></div><span class="df-badge">${count} selected / 500</span></div><div class="ho-details"><label>Pack title<input data-ho-field="title" value="${esc(options.title)}" maxlength="200"></label><label>From<input data-ho-field="from" value="${esc(options.from)}" maxlength="200" placeholder="Your name / team"></label><label>To<input data-ho-field="to" value="${esc(options.to)}" maxlength="200" placeholder="Next owner / team"></label><label>Pack layout<select data-ho-field="layout"><option value="detailed"${options.layout === 'detailed' ? ' selected' : ''}>Detailed · sections and full context</option><option value="compact"${options.layout === 'compact' ? ' selected' : ''}>Compact · same content, less spacing</option></select></label><label class="ho-wide">Handover note<textarea data-ho-field="summary" maxlength="10000" rows="3" placeholder="What should the next person know first?">${esc(options.summary)}</textarea></label></div><div class="ho-include">${[
+      return `<section class="df-room ho-room"><header class="df-hero ho-hero"><div><span class="hub-kicker">A CLEAR NEXT CHAPTER</span><h2>Leave the work in good hands.</h2><p>Choose the records that matter. Add context, review a dated snapshot, and take a Handover pack with you.</p></div><div class="df-hero-symbol" aria-hidden="true">▥<span>✓</span></div></header><div class="ho-workflow"><span class="${!pack ? 'current' : ''}"><b>1</b> Choose work</span><span class="${pack ? 'current' : ''}"><b>2</b> Preview &amp; edit</span><span><b>3</b> Download or share</span></div><div class="ho-layout"><section class="df-panel"><div class="df-bar"><div><h3>Build your pack</h3><p class="muted">Tasks, tickets, project items and follow-ups. Each child keeps its own notes, feedback and parent reference.</p></div><span class="df-badge">${count} selected / 500</span></div><div class="ho-details"><label>Pack title<input data-ho-field="title" value="${esc(options.title)}" maxlength="200"></label><label>From<input data-ho-field="from" value="${esc(options.from)}" maxlength="200" placeholder="Your name / team"></label><label>To<input data-ho-field="to" value="${esc(options.to)}" maxlength="200" placeholder="Next owner / team"></label><label>Pack layout<select data-ho-field="layout"><option value="detailed"${options.layout === 'detailed' ? ' selected' : ''}>Detailed · sections and full context</option><option value="compact"${options.layout === 'compact' ? ' selected' : ''}>Compact · same content, less spacing</option></select></label>${Layout ? `<label>PDF design<select data-ho-field="preset">${Layout.options(owner, options.preset)}</select></label>` : ''}<label class="ho-wide">Handover note<textarea data-ho-field="summary" maxlength="10000" rows="3" placeholder="What should the next person know first?">${esc(options.summary)}</textarea></label></div><div class="ho-include">${[
         ['notes', 'Record notes'],
         ['feedback', 'Full feedback & update history'],
         ['context', 'Record details, dates & progress'],
@@ -177,7 +181,8 @@
       return E.applyEdits(
         base,
         new Map([...overrides].map(([key, entry]) => [key, entry.values])),
-        options
+        base.design ? Object.fromEntries(Object.entries(options).map(([key, value]) =>
+          [key, typeof value === 'boolean' ? value && base.design.fields.includes(key) : value])) : options
       );
     }
     function editorGuard(draft) {
@@ -392,6 +397,29 @@
       original = pack = null;
       message = '';
     }
+    function capturePack(design = Layout?.get(owner, options.preset)) {
+      const included = { ...options };
+      if (design?.id)
+        for (const key of ['context', 'notes', 'feedback', 'nextSteps', 'time', 'references'])
+          included[key] = included[key] && design.fields.includes(key);
+      const snapshot = E.snapshot(a.state(), selected, included, can);
+      if (design?.id) snapshot.design = { ...design };
+      return snapshot;
+    }
+    function openLayout() {
+      sync();
+      guard('export');
+      const identity = owner, epoch = generation;
+      Layout?.open({
+        owner: a.owner,
+        valid: () => a.ready() && a.owner() === identity && a.generation() === epoch && can('handover', 'export'),
+        changed() { options.preset = null; invalidate(); a.render(); },
+        preview(design) {
+          if (!selected.size) throw Error('Select work records in Handover packs first.');
+          return revisedPreview(capturePack(design), edits);
+        },
+      });
+    }
     async function handle(el) {
       guard();
       if (busy) return;
@@ -435,7 +463,7 @@
       }
       if (op === 'preview') {
         guard('export');
-        const captured = E.snapshot(a.state(), selected, options, can);
+        const captured = capturePack();
         pack = revisedPreview(captured, edits);
         original = captured;
         resetFile();
@@ -506,6 +534,11 @@
           e.preventDefault();
           a.tell(err.message, true);
         }
+        return;
+      }
+      if (e.target.closest('#handoverLayoutSettings')) {
+        e.preventDefault();
+        try { openLayout(); } catch (error) { a.tell(error.message, true); }
         return;
       }
       const el = e.target.closest('[data-ho]');

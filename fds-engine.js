@@ -288,7 +288,14 @@
             'endnoteReference',
             'sectPr',
           ].some(tag => all(element, W, tag).length);
-        const row = { id: info.id + 'r' + index, index, element, cells: [], copyable };
+        const row = {
+          id: info.id + 'r' + index,
+          index,
+          element,
+          cells: [],
+          copyable,
+          header: index === 0 || all(element, W, 'tblHeader').length > 0,
+        };
         cells.forEach(cell => {
           const target = {
             fields: [],

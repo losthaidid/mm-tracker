@@ -351,3 +351,40 @@ test('Draw Board database: concurrent objects merge and private topics isolate a
  await assert.rejects(snapshot(null),e=>e.code==='42501');
  await assert.rejects(clear(0),e=>e.code==='42501');
 });
+
+test('Tonight’s Drafts database uses private Process Hub topics and atomic Draw Board edits', async t => {
+ const {db,sign,add}=await setup(t);
+ await db.exec(`create schema realtime;
+   create table realtime.messages(id serial, extension text);
+   create function realtime.topic() returns text language sql stable as $$select current_setting('realtime.topic',true)$$;
+   grant usage on schema realtime to authenticated;
+   grant select,insert on realtime.messages to authenticated;
+   alter table realtime.messages enable row level security;`);
+ const migrations = new URL('../supabase/migrations/', import.meta.url);
+ for (const suffix of ['_draw_board.sql', '_draw_board_editing.sql'])
+   await db.exec(readFileSync(new URL(readdirSync(migrations).find(name => name.endsWith(suffix)), migrations), 'utf8'));
+ const name = readdirSync(migrations).find(name => name.endsWith('_process_remote_draw_edits.sql'));
+ await db.exec(readFileSync(new URL(name, migrations), 'utf8'));
+ await sign();
+ const first = randomUUID(), second = randomUUID(), group = randomUUID();
+ const data = { kind: 'line', size: 5, color: '#172d38', points: [[5, 5], [10, 10]] };
+ for (const id of [first, second])
+   await db.query('select public.workhub_draw_board(null,$1,$2)', [id, data]);
+ const edit = async (revision, changes) => (await db.query(
+   'select public.workhub_draw_board_batch($1,$2) as board', [revision, changes])).rows[0].board;
+ const changes = { [first]: { ...data, group, locked: true }, [second]: { ...data, group, locked: true } };
+ assert.equal((await edit(1, changes)).applied, false);
+ assert.equal((await edit(2, { ...changes, [randomUUID()]: data })).applied, false);
+ const result = await edit(2, changes);
+ assert.equal(result.revision, 3);
+ assert.deepEqual(result.objects.map(row => row.data.group), [group, group]);
+ assert.equal((await edit(2, { [first]: null, [second]: null })).applied, false);
+ const topic = 'workhub-process:' + owner + ':' + randomUUID();
+ await db.query("select set_config('realtime.topic',$1,false)", [topic]);
+ await db.exec("insert into realtime.messages(id,extension) values (1,'broadcast')");
+ assert.equal((await db.query('select * from realtime.messages')).rows.length, 1);
+ await add();
+ assert.equal((await db.query('select * from realtime.messages')).rows.length, 0);
+ await assert.rejects(db.exec("insert into realtime.messages(id,extension) values (2,'broadcast')"), e => e.code === '42501');
+ assert.equal((await edit(3, changes)).applied, false);
+});

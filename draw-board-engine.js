@@ -200,6 +200,11 @@
   function valid(item) {
     if (!item || !color.test(item.color) || !number(item.size) || item.size <= 0 || item.size > 80)
       return false;
+    if (
+      (item.locked !== undefined && typeof item.locked !== 'boolean') ||
+      (item.group !== undefined && !uuid.test(item.group))
+    )
+      return false;
     if (['stroke', 'line', 'polygon'].includes(item.kind)) return path(item.points);
     if (item.kind === 'ink')
       return (
@@ -451,6 +456,7 @@
     bounds,
     simplify,
     cleanShape,
+    objectBounds,
     selectionBounds,
     corners,
     hitObject,

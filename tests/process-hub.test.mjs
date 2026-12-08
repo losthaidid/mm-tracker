@@ -13,7 +13,7 @@ function hub(t, initial = {}, rich = false, adapter = {}) {
   window.URL.createObjectURL = () => 'blob:test-export'; window.URL.revokeObjectURL = () => {};
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
-  for (const f of ['rehearsal-engine.js', 'process-sentences-engine.js', 'process-sentences.js', 'process-hub-files.js', 'process-video-jobs.js', 'process-canvas-art.js', 'process-inspector.js', 'process-shortcuts.js', ...(rich?['process-canvas.js']:[]), 'audience-view.js', 'presentation-screen.js', 'presenter.js', 'rehearsal.js']) window.eval(source(f));
+  for (const f of ['rehearsal-engine.js', 'process-sentences-engine.js', 'process-sentences.js', 'process-hub-files.js', 'process-video-jobs.js', 'process-canvas-art.js', 'process-inspector.js', 'process-shortcuts.js', 'draw-board-engine.js', 'draw-board-process.js', 'process-screenshots.js', ...(rich?['process-canvas.js']:[]), 'audience-view.js', 'presentation-screen.js', 'presenter.js', 'rehearsal.js']) window.eval(source(f));
   const E = window.WorkHubRehearsalEngine, F = window.WorkHubProcessFiles;
   let state = { projects: [], tickets: [], specs: [], workhub: { processes: [], notes: [], tcodes: { records: [] }, ...initial } };
   E.upgrade(state);
@@ -1023,4 +1023,45 @@ test('Process Hub swimlane labels jump to a department entry in the route, inclu
   await settle();
   assert.equal(h.document.activeElement.dataset.id, entry.id);
   assert.equal(h.writes.length, 0);
+});
+
+test('Process Hub preserves overlapping Draw Board labels and stages editable shape steps', async t => {
+  const h = hub(t);
+  const p = h.window.WorkHubDrawProcess.convert([
+    { kind: 'ellipse', cx: 220, cy: 130, rx: 90, ry: 55, color: '#007f79', size: 4 },
+    { kind: 'text', x: 170, y: 122, w: 90, h: 20, color: '#172d38', size: 4, text: 'Review order?' },
+    { kind: 'text', x: 540, y: 120, w: 80, h: 20, color: '#172d38', size: 4, text: 'Complete' },
+    { kind: 'line', points: [[310, 130], [540, 140]], color: '#172d38', size: 4 },
+  ]);
+  assert.equal(p.steps.length, 2);
+  const shape = p.steps.find(s => s.drawShape);
+  assert.equal(shape.title, 'Review order?');
+  assert.equal(shape.type, 'decision');
+  assert.ok(shape.next);
+  assert.equal(h.E.connector(p, shape.id, shape.next).style, 'straight');
+  h.ui.adoptBoard(p);
+  assert.equal(h.writes.length, 0);
+  assert.ok(h.document.querySelector('[data-drawn-step] ellipse'));
+  await h.click('save-draft');
+  const saved = h.state().workhub.rehearsal.processes[0];
+  assert.equal(saved.steps.find(s => s.drawShape).title, 'Review order?');
+});
+
+test('Process Hub validates screenshot hotspot routes and removes targets with deleted steps', t => {
+  const h = hub(t);
+  const p = h.E.seed('image-process', new Date().toISOString(), true);
+  const image = 'data:image/png;base64,AAAA';
+  Object.assign(p.steps[0], { image, screen: { key: h.window.crypto.randomUUID(), w: 400, h: 300,
+    ratio: 4 / 3, caption: 'Portal screen', hotspots: [{ x: 0.5, y: 0.45, label: 'Approve', to: 'finish' }] } });
+  const d = copy(h.state());
+  h.E.store(d, p);
+  h.E.validate(d);
+  const s = p.steps[0];
+  const art = h.window.WorkHubProcessCanvasArt;
+  assert.equal(art.anchor(s, { side: 'right', offset: 0.75 }).x, s.x + 400);
+  assert.equal(art.anchor(s, { side: 'right', offset: 0.75 }).y, s.y + 225);
+  h.E.removeStep(p, 'finish');
+  assert.deepEqual(copy(s.screen.hotspots), []);
+  h.E.store(d, p);
+  h.E.validate(d);
 });

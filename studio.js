@@ -416,6 +416,33 @@
       owner: () => (a.cloud().ready && a.cloud().user?.id) || '',
       client: () => a.cloud().client,
       can: () => a.can('studio', 'run'),
+      shortcuts: [
+        {
+          id: 'notes',
+          label: 'New note',
+          icon: 'M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h5',
+          allowed: () => a.can('notes', 'create'),
+          open: () => notes?.open(),
+        },
+        {
+          id: 'tasks',
+          label: 'Add task',
+          icon: 'M4 4h16v16H4z M8 12l3 3 5-6',
+          allowed: () => a.can('tasks', 'create'),
+          open: () => a.editRecord('tasks'),
+        },
+      ],
+      canProcess: () => a.can('processhub', 'create'),
+      openProcess(candidate) {
+        if (!a.can('processhub', 'create') || !rehearsal)
+          throw Error('Process creation access is required.');
+        if (rehearsal.snapshot().drafting || rehearsal.snapshot().editing)
+          throw Error('Finish the open Process Hub draft first.');
+        processHubOwner = a.cloud().user?.id || '';
+        processHubMode = 'animated';
+        navigate('processhub');
+        rehearsal.adoptBoard(candidate);
+      },
     });
     const sessionSplit = root.WorkHubSessionSplit?.install(a);
     const focusMinutesKey = 'mm-tracker.focus-minutes.v1',

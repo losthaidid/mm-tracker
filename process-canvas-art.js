@@ -32,19 +32,26 @@
     bottom: { horizontal: true, fixed: cardHeight, angle: 2, corners: [3, 2], turn: -1 },
     left: { horizontal: false, fixed: 0, angle: 4, corners: [0, 3], turn: -1 },
   };
+  const cardSize = step => ({
+    w: step.screen?.w || step.drawShape?.w || cardWidth,
+    h: step.screen?.h || step.drawShape?.h || cardHeight,
+  });
   function cardRadii(step, surface) {
+    if (step.screen || step.drawShape) return [0, 0, 0, 0];
     if (!step.type) return [0, 0, 0, 0];
     if (surface === 'svg') return Array(4).fill(step.type === 'decision' ? 28 : 12);
     return step.type === 'document' ? [6, 22, 6, 6] : [17, 17, 17, 17];
   }
   function sideOutline(step, side, surface) {
-    const { horizontal, fixed, angle, corners, turn } = sides[side];
-    const length = horizontal ? cardWidth : cardHeight;
+    const { horizontal, angle, corners, turn } = sides[side];
+    const { w, h } = cardSize(step);
+    const fixed = side === 'right' ? w : side === 'bottom' ? h : 0;
+    const length = horizontal ? w : h;
     const radii = cardRadii(step, surface);
     const arcs = corners.map((index, end) => {
       const radius = radii[index];
-      const x = index === 0 || index === 3 ? radius : cardWidth - radius;
-      const y = index < 2 ? radius : cardHeight - radius;
+      const x = index === 0 || index === 3 ? radius : w - radius;
+      const y = index < 2 ? radius : h - radius;
       const a = (angle - (end ? 0 : turn)) * quarter;
       return { radius, x, y, a, turn, start: end ? length - radius : 0 };
     });
@@ -59,6 +66,36 @@
       const nx = Math.cos(angle),
         ny = Math.sin(angle);
       return { x: step.x + arc.x + nx * arc.radius, y: step.y + arc.y + ny * arc.radius, nx, ny };
+    }
+    if (step.drawShape) {
+      const { w, h, kind, points } = step.drawShape;
+      const x = side.horizontal ? t : side.fixed,
+        y = side.horizontal ? side.fixed : t;
+      const cx = w / 2,
+        cy = h / 2,
+        dx = x - cx,
+        dy = y - cy;
+      let fraction = 1;
+      if (kind === 'ellipse') fraction = 1 / Math.hypot(dx / cx, dy / cy);
+      else
+        for (const [[ax, ay], [bx, by]] of points.map((pt, i) => [
+          pt,
+          points[(i + 1) % points.length],
+        ])) {
+          const sx = bx - ax,
+            sy = by - ay,
+            den = dx * sy - dy * sx;
+          if (Math.abs(den) < 1e-9) continue;
+          const f = ((ax - cx) * sy - (ay - cy) * sx) / den;
+          const u = ((ax - cx) * dy - (ay - cy) * dx) / den;
+          if (u >= 0 && u <= 1 && f >= 0 && f < fraction) fraction = f;
+        }
+      return {
+        x: step.x + cx + dx * fraction,
+        y: step.y + cy + dy * fraction,
+        nx: dx / Math.hypot(dx, dy),
+        ny: dy / Math.hypot(dx, dy),
+      };
     }
     return {
       x: step.x + (side.horizontal ? t : side.fixed),
@@ -100,16 +137,16 @@
       s =>
         s.id !== other &&
         point.x >= s.x - 24 &&
-        point.x <= s.x + 234 &&
+        point.x <= s.x + cardSize(s).w + 24 &&
         point.y >= s.y - 24 &&
-        point.y <= s.y + 124
+        point.y <= s.y + cardSize(s).h + 24
     );
     const step =
       nearby.find(s => s.id === preferred) ||
       nearby.sort(
         (a, b) =>
-          Math.hypot(point.x - a.x - 105, point.y - a.y - 50) -
-          Math.hypot(point.x - b.x - 105, point.y - b.y - 50)
+          Math.hypot(point.x - a.x - cardSize(a).w / 2, point.y - a.y - cardSize(a).h / 2) -
+          Math.hypot(point.x - b.x - cardSize(b).w / 2, point.y - b.y - cardSize(b).h / 2)
       )[0];
     return step ? { step, anchor: nearestAnchor(step, point, surface) } : null;
   }
@@ -120,8 +157,14 @@
     return `M${a.x},${a.y} C${a.x + a.nx * length},${a.y + a.ny * length} ${b.x + (b.nx || 0) * length},${b.y + (b.ny || 0) * length} ${b.x},${b.y}`;
   }
   function outlinePath(step, surface) {
+    const shape = step.drawShape;
+    if (shape?.kind === 'ellipse')
+      return `M0 ${shape.h / 2} A${shape.w / 2} ${shape.h / 2} 0 1 1 ${shape.w} ${shape.h / 2} A${shape.w / 2} ${shape.h / 2} 0 1 1 0 ${shape.h / 2} Z`;
+    if (shape?.kind === 'polygon')
+      return 'M' + shape.points.map(pt => pt.join(' ')).join(' L') + ' Z';
     const [tl, tr, br, bl] = cardRadii(step, surface);
-    return `M${tl} 0 H${cardWidth - tr} A${tr} ${tr} 0 0 1 ${cardWidth} ${tr} V${cardHeight - br} A${br} ${br} 0 0 1 ${cardWidth - br} ${cardHeight} H${bl} A${bl} ${bl} 0 0 1 0 ${cardHeight - bl} V${tl} A${tl} ${tl} 0 0 1 ${tl} 0 Z`;
+    const { w, h } = cardSize(step);
+    return `M${tl} 0 H${w - tr} A${tr} ${tr} 0 0 1 ${w} ${tr} V${h - br} A${br} ${br} 0 0 1 ${w - br} ${h} H${bl} A${bl} ${bl} 0 0 1 0 ${h - bl} V${tl} A${tl} ${tl} 0 0 1 ${tl} 0 Z`;
   }
   function linkGeometry(a, b, edge = {}, surface) {
     const start = anchor(a, edge.start, surface),
@@ -299,8 +342,16 @@
     for (const edge of p.connectors || p.edges || [])
       for (const pt of edge.via || []) boxes.push({ x: pt.x, y: pt.y, w: 50, h: 50 });
     return {
-      width: Math.max(850, ...p.steps.map(s => s.x + 270), ...boxes.map(b => b.x + b.w + 60)),
-      height: Math.max(450, ...p.steps.map(s => s.y + 180), ...boxes.map(b => b.y + b.h + 60)),
+      width: Math.max(
+        850,
+        ...p.steps.map(s => s.x + cardSize(s).w + 60),
+        ...boxes.map(b => b.x + b.w + 60)
+      ),
+      height: Math.max(
+        450,
+        ...p.steps.map(s => s.y + cardSize(s).h + 80),
+        ...boxes.map(b => b.y + b.h + 60)
+      ),
     };
   }
   function wrap(text, width, size) {
@@ -549,6 +600,7 @@
   }
   root.WorkHubProcessCanvasArt = {
     anchor,
+    cardSize,
     connectionDrop,
     wirePreview,
     outlinePath,

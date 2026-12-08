@@ -88,6 +88,26 @@
     )
       throw Error('Check process project and knowledge links.');
     for (const step of p.steps) {
+      if (step.drawShape !== undefined) {
+        const d = step.drawShape;
+        if (
+          !d ||
+          !['ellipse', 'polygon'].includes(d.kind) ||
+          !/^#[0-9a-f]{6}$/i.test(d.color) ||
+          ![d.w, d.h].every(n => Number.isFinite(n) && n >= 36 && n <= 4000) ||
+          (d.kind === 'polygon' &&
+            (!Array.isArray(d.points) ||
+              !d.points.length ||
+              d.points.length > 2800 ||
+              d.points.some(
+                pt =>
+                  !Array.isArray(pt) ||
+                  pt.length !== 2 ||
+                  !pt.every((n, j) => Number.isFinite(n) && n >= 0 && n <= (j ? d.h : d.w))
+              )))
+        )
+          throw Error('Check the imported Draw Board shape.');
+      }
       if (step.sentenceCondition !== undefined) {
         const c = step.sentenceCondition;
         if (
@@ -176,7 +196,7 @@
         !text(m.id, 100) ||
         !m.id ||
         marks.has(m.id) ||
-        !['text', 'arrow', 'pen'].includes(m.type) ||
+        !['text', 'arrow', 'pen', 'trace'].includes(m.type) ||
         !/^#[0-9a-f]{6}$/i.test(m.color) ||
         !Number.isFinite(m.x) ||
         !Number.isFinite(m.y) ||
@@ -259,6 +279,7 @@
       if (step.failNext === id) step.failNext = '';
       step.alternatives = (step.alternatives || []).filter(to => to !== id);
       if (step.stackParent === id) delete step.stackParent;
+      if (step.screen) step.screen.hotspots = step.screen.hotspots.filter(spot => spot.to !== id);
       if (step.decision) {
         const q = step.decision;
         q.answers = q.answers.filter(a => a.next !== id);
@@ -605,6 +626,35 @@
           s.changes.length > 30
         )
           throw Error('Check the process steps, connections or screenshot size.');
+        if (s.screen !== undefined) {
+          const v = s.screen;
+          if (
+            !v ||
+            !s.image ||
+            !/^[a-f0-9-]{36}$/i.test(v.key) ||
+            !Number.isFinite(v.ratio) ||
+            v.ratio <= 0 ||
+            !Number.isInteger(v.w) ||
+            v.w < 1 ||
+            v.w > 960 ||
+            !Number.isInteger(v.h) ||
+            v.h < 1 ||
+            v.h > 900 ||
+            !text(v.caption, 300) ||
+            !Array.isArray(v.hotspots) ||
+            v.hotspots.length > 12 ||
+            v.hotspots.some(
+              spot =>
+                !spot ||
+                ![spot.x, spot.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1) ||
+                !text(spot.label, 150) ||
+                !spot.label.trim() ||
+                spot.to === s.id ||
+                !stepIds.has(spot.to)
+            )
+          )
+            throw Error('Check the screenshot size and hotspot destinations.');
+        }
         if (
           STEP_FIELDS.some(k => s[k] !== undefined && !text(s[k])) ||
           (s.alternatives !== undefined &&

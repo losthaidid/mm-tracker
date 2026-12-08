@@ -127,7 +127,28 @@
   }
   // Measure static text and connector geometry once. The video paints the visible
   // portion directly at recording resolution as its camera moves.
-  function diagramPainter(c, p, sequence, keys) {
+  async function loadScreens(p) {
+    const sources = [...new Set(p.steps.filter(step => step.screen).map(step => step.image))];
+    const pictures = await Promise.all(
+      sources.map(async source => {
+        try {
+          if (typeof root.Image === 'function') {
+            const image = new root.Image();
+            image.src = source;
+            await image.decode();
+            return [source, image];
+          }
+          const [, type, data] = source.match(/^data:(image\/(?:jpeg|png|webp));base64,(.*)$/);
+          const bytes = Uint8Array.from(root.atob(data), char => char.charCodeAt(0));
+          return [source, await root.createImageBitmap(new Blob([bytes], { type }))];
+        } catch {
+          return [source, null];
+        }
+      })
+    );
+    return new Map(pictures);
+  }
+  function diagramPainter(c, p, sequence, keys, images = new Map()) {
     const art = root.WorkHubProcessCanvasArt;
     const nodes = new Map(p.steps.map(step => [step.id, step]));
     c.save();
@@ -135,7 +156,7 @@
     const cards = sequence.map(step => ({
       step,
       lines: wrap(c, step.title, 184),
-      box: { x: step.x, y: step.y, w: 210, h: 100 },
+      box: { x: step.x, y: step.y, ...(art?.cardSize(step) || { w: 210, h: 100 }) },
     }));
     const edges = [];
     const routes = new Map();
@@ -214,11 +235,45 @@
         box.y <= view.y + view.h + 32);
 
     function paintCard(card, color) {
-      const { step, lines } = card;
+      const { step, lines, box } = card;
+      const image = step.screen && images.get(step.image);
+      if (image) {
+        c.drawImage(image, box.x, box.y, box.w, box.h);
+        c.strokeStyle = color || accent;
+        c.lineWidth = color ? 3 : 1.5;
+        c.strokeRect(box.x, box.y, box.w, box.h);
+        c.fillStyle = ink;
+        c.font = font(13, true);
+        c.fillText(step.screen.caption || step.title, box.x, box.y + box.h + 16, box.w);
+        return;
+      }
+      if (step.drawShape) {
+        const d = step.drawShape;
+        c.beginPath();
+        if (d.kind === 'ellipse')
+          c.ellipse(box.x + box.w / 2, box.y + box.h / 2, box.w / 2, box.h / 2, 0, 0, 2 * Math.PI);
+        else {
+          d.points.forEach(([x, y], i) =>
+            i ? c.lineTo(box.x + x, box.y + y) : c.moveTo(box.x + x, box.y + y)
+          );
+          c.closePath();
+        }
+        c.fillStyle = '#fffefa';
+        c.fill();
+        c.strokeStyle = color || d.color;
+        c.lineWidth = color ? 3 : 1.5;
+        c.stroke();
+        c.fillStyle = ink;
+        c.font = font(14, true);
+        c.textAlign = 'center';
+        c.fillText(step.title, box.x + box.w / 2, box.y + box.h / 2 + 5, Math.max(1, box.w - 16));
+        c.textAlign = 'left';
+        return;
+      }
       c.fillStyle = '#fffefa';
       c.strokeStyle = color || (step.id === p.startId ? accent : '#bacfc0');
       c.lineWidth = color || step.id === p.startId ? 3 : 1.5;
-      rounded(c, step.x, step.y, 210, 100, step.type === 'document' ? 5 : 15);
+      rounded(c, step.x, step.y, box.w, box.h, step.type === 'document' ? 5 : 15);
       c.fill();
       c.stroke();
       c.fillStyle = color || accent;
@@ -297,7 +352,7 @@
       },
     };
   }
-  function diagram(process) {
+  function diagram(process, images) {
     const p = E.normalize(process),
       canvas = document.createElement('canvas');
     canvas.width = 1600;
@@ -365,7 +420,7 @@
     c.save();
     c.translate(56 - minX * scale, header + 20 - minY * scale);
     c.scale(scale, scale);
-    diagramPainter(c, p, sequence, keys).paint();
+    diagramPainter(c, p, sequence, keys, images).paint();
     c.restore();
     if (legend.length) {
       let y = header + graphHeight + 35;
@@ -407,7 +462,7 @@
     typeof root.VideoEncoder === 'function';
   const supportsVideo = () => supportsWorkerVideo() || supportsRecording();
   const videoSettings = { width: 1920, height: 1080, frameRate: 30, maxBytes: 96 * 1024 * 1024 };
-  function videoScene(p, screen, { route, speed, scenarioName }) {
+  function videoScene(p, screen, { route, speed, scenarioName, images }) {
     const entries = route?.entries || E.plan(p, p.scenarios[0]).entries;
     if (!entries.length) throw Error('Choose a scenario with at least one playable step.');
     const rate = Number.isFinite(speed) && speed > 0 ? speed : 1;
@@ -418,13 +473,16 @@
     c.scale(screen.width / 1280, screen.height / 720);
     const sequence = ordered(p);
     const keys = new Map(sequence.map((step, i) => [step.id, String(i + 1).padStart(2, '0')]));
-    const graph = diagramPainter(c, p, sequence, keys);
+    const graph = diagramPainter(c, p, sequence, keys, images);
     const map = { x: 30, y: 98, w: 800, h: 590 };
     const panel = { x: 852, y: 98, w: 398, h: 590 };
     const textX = panel.x + 26;
     const textWidth = panel.w - 52;
     const captions = new Map();
-    const center = step => ({ x: (step?.x || 0) + 105, y: (step?.y || 0) + 50 });
+    const center = step => {
+      const size = step && root.WorkHubProcessCanvasArt?.cardSize(step);
+      return { x: (step?.x || 0) + (size?.w || 210) / 2, y: (step?.y || 0) + (size?.h || 100) / 2 };
+    };
     const lerp = (a, b, t) => a + (b - a) * t;
     const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
     let index = 0,
@@ -573,9 +631,7 @@
   function encodeVideo(p, { route, speed, scenarioName, alive, signal, progress }) {
     let worker;
     try {
-      worker = new root.Worker(
-        new URL('process-video-worker.js?v=20261129-video-background-1', base)
-      );
+      worker = new root.Worker(new URL('process-video-worker.js?v=20261208-drafts-1', base));
     } catch {
       return Promise.resolve(null);
     }
@@ -620,7 +676,7 @@
     const { alive, progress, signal } = options;
     const { frameRate, maxBytes } = videoSettings;
     const screen = document.createElement('canvas');
-    const scene = videoScene(p, screen, options);
+    const scene = videoScene(p, screen, { ...options, images: await loadScreens(p) });
     const stream = screen.captureStream(frameRate);
     const mimeType = videoFormats.find(type => root.MediaRecorder.isTypeSupported(type));
     try {
@@ -822,7 +878,7 @@
       false,
       muted
     );
-    const map = diagram(p),
+    const map = diagram(p, await loadScreens(p)),
       mapScale = Math.min(1062 / map.width, 780 / map.height),
       mapHeight = map.height * mapScale;
     if (y + mapHeight + 30 > 1580) await page();
@@ -910,7 +966,7 @@
       zip.file('process-guide.pdf', await file.arrayBuffer());
       return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     }
-    const canvas = diagram(p);
+    const canvas = diagram(p, await loadScreens(p));
     try {
       return await toBlob(canvas);
     } finally {
@@ -922,6 +978,7 @@
     export: exportFile,
     supportsVideo,
     videoSettings,
+    loadScreens,
     videoScene,
     wrap,
     stepSections,

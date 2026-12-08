@@ -54,9 +54,15 @@
         displayedLogo = visual;
       }
       launcher.hidden = !visual;
+      shortcuts?.sync();
     }
     launcher.addEventListener('click', () => open(false, launcher));
     doc.body.append(launcher);
+    const shortcuts = root.WorkHubDrawLaunchers?.install({
+      owner: adapter.owner,
+      draw: launcher,
+      shortcuts: adapter.shortcuts || [],
+    });
     function close(clearLink) {
       const old = session;
       session = null;
@@ -102,6 +108,14 @@
             <button type="button" data-db="undo" disabled>Undo</button>
             <button type="button" data-db="convert" hidden disabled>Convert to text</button>
             <button type="button" data-db="clear" disabled>Clear screen</button>
+            <div class="db-object-tools" data-db-object-tools hidden>
+              <button type="button" data-db="multi" aria-pressed="false">Multi-select</button>
+              <button type="button" data-db="group">Group</button>
+              <button type="button" data-db="ungroup">Ungroup</button>
+              <button type="button" data-db="lock">Lock</button>
+              <button type="button" data-db="guides" aria-pressed="false">Guides</button>
+              ${adapter.canProcess?.() ? '<button type="button" data-db="to-process">Create process draft</button>' : ''}
+            </div>
           </div>
         </div>
         <div class="db-stage">
@@ -152,8 +166,30 @@
         stroke = null,
         pinch = null,
         dragging = null,
-        selected = null,
         gesture = null;
+      const selection = new Set();
+      let multi = false,
+        guides = false;
+      function selectedItems(objects = sync.state().objects) {
+        return new Map(
+          [...selection].filter(id => objects.has(id)).map(id => [id, objects.get(id)])
+        );
+      }
+      function extent(items, unit) {
+        const boxes = [...items].map(item => E.selectionBounds(item, 26 * unit));
+        if (!boxes.length) return null;
+        const x = Math.min(...boxes.map(box => box.x)),
+          y = Math.min(...boxes.map(box => box.y));
+        return {
+          x,
+          y,
+          w: Math.max(...boxes.map(box => box.x + box.w)) - x,
+          h: Math.max(...boxes.map(box => box.y + box.h)) - y,
+        };
+      }
+      function geometry(items, box, destination) {
+        return new Map([...items].map(([id, item]) => [id, E.transform(item, box, destination)]));
+      }
       let draft = null,
         editor = null,
         textPoint = null,
@@ -198,14 +234,24 @@
             for (const transient of remote.values()) {
               if (transient.id) overrides.set(transient.id, transient.object);
             }
-            if (gesture?.next) overrides.set(gesture.id, gesture.next);
+            if (gesture?.next) for (const [id, item] of gesture.next) overrides.set(id, item);
             for (const [id, item] of objects) E.paint(ctx, overrides.get(id) || item);
             for (const [id, item] of overrides) if (!objects.has(id)) E.paint(ctx, item);
-            if (mode === 'move' && objects.has(selected))
-              outline(
-                overrides.get(selected) || objects.get(selected),
-                pixelRatio / fit.scale / view.zoom
+            if (mode === 'move' && selection.size) {
+              const unit = pixelRatio / fit.scale / view.zoom;
+              const items = selectedItems(objects);
+              const box = extent(
+                [...items].map(([id, item]) => overrides.get(id) || item),
+                unit
               );
+              if (box)
+                outline(
+                  box,
+                  unit,
+                  [...items.values()].some(item => item.locked)
+                );
+              if (gesture?.guides?.length && box) drawGuides(gesture.guides, box, unit);
+            }
             for (const transient of remote.values()) if (transient.laser) dot(transient.point);
           }
           if (stroke) {
@@ -225,16 +271,55 @@
         ctx.strokeStyle = '#fff';
         ctx.stroke();
       }
-      function outline(item, unit) {
-        const box = E.selectionBounds(item, 26 * unit);
+      function drawGuides(lines, box, unit) {
         ctx.save();
-        ctx.strokeStyle = '#007f79';
+        ctx.strokeStyle = '#ac2ed2';
+        ctx.fillStyle = '#783298';
+        ctx.lineWidth = unit;
+        ctx.setLineDash([5 * unit, 4 * unit]);
+        for (const { axis, position, gap } of lines) {
+          if (gap) {
+            const [start, end, cross] = gap;
+            ctx.beginPath();
+            if (axis === 'x') {
+              ctx.moveTo(start, cross);
+              ctx.lineTo(end, cross);
+            } else {
+              ctx.moveTo(cross, start);
+              ctx.lineTo(cross, end);
+            }
+            ctx.stroke();
+            ctx.font = 12 * unit + 'px system-ui';
+            ctx.fillText(
+              String(Math.round(end - start)),
+              axis === 'x' ? (start + end) / 2 : cross + 5 * unit,
+              axis === 'x' ? cross - 5 * unit : (start + end) / 2
+            );
+            continue;
+          }
+          ctx.beginPath();
+          if (axis === 'x') {
+            ctx.moveTo(position, view.y);
+            ctx.lineTo(position, view.y + E.height / view.zoom);
+          } else {
+            ctx.moveTo(view.x, position);
+            ctx.lineTo(view.x + E.width / view.zoom, position);
+          }
+          ctx.stroke();
+        }
+        ctx.font = 13 * unit + 'px system-ui';
+        ctx.fillText(Math.round(box.w) + ' × ' + Math.round(box.h), box.x, box.y - 8 * unit);
+        ctx.restore();
+      }
+      function outline(box, unit, locked) {
+        ctx.save();
+        ctx.strokeStyle = locked ? '#a97514' : '#007f79';
         ctx.fillStyle = '#ffffff';
         ctx.lineWidth = 1.5 * unit;
         ctx.setLineDash([4 * unit, 3 * unit]);
         ctx.strokeRect(box.x, box.y, box.w, box.h);
         ctx.setLineDash([]);
-        for (const [x, y] of E.corners(box)) {
+        for (const [x, y] of locked ? [] : E.corners(box)) {
           ctx.fillRect(x - 4 * unit, y - 4 * unit, 8 * unit, 8 * unit);
           ctx.strokeRect(x - 4 * unit, y - 4 * unit, 8 * unit, 8 * unit);
         }
@@ -251,11 +336,28 @@
           const undo = history.at(-1);
           $('[data-db="undo"]').disabled =
             !state.ready || !undo || (undo.deleted && !!state.pending);
-          $('[data-db="delete"]').disabled = !state.ready || !state.objects.has(selected);
+          for (const id of selection) if (!state.objects.has(id)) selection.delete(id);
+          const entries = [...selectedItems(state.objects).values()];
+          const locked = entries.some(item => item.locked);
+          const selectedReady =
+            state.ready && !state.pending && !state.clearing && !!entries.length;
+          $('[data-db="delete"]').disabled = !selectedReady || locked;
+          $('[data-db-object-tools]').hidden = mode !== 'move';
+          $('[data-db="lock"]').disabled = !selectedReady;
+          $('[data-db="lock"]').textContent =
+            entries.length && entries.every(item => item.locked) ? 'Unlock' : 'Lock';
+          $('[data-db="group"]').disabled =
+            !selectedReady ||
+            locked ||
+            entries.length < 2 ||
+            Boolean(entries[0]?.group && entries.every(item => item.group === entries[0].group));
+          $('[data-db="ungroup"]').disabled =
+            !selectedReady || locked || !entries.some(item => item.group);
+          const process = $('[data-db="to-process"]');
+          if (process) process.disabled = !selectedReady || !adapter.canProcess();
           $('[data-db="convert"]').disabled = !state.ready || !draft?.paths.length;
           $('[data-db="clear"]').disabled =
             !state.ready || !!state.pending || state.clearing || !state.objects.size;
-          if (selected && !state.objects.has(selected)) selected = null;
           if (draft && !state.objects.has(draft.id)) draft = null;
         }
         dialog.toggleAttribute('data-ready', !!state?.ready);
@@ -323,22 +425,40 @@
       }
       function deleteObject(id) {
         const before = sync.state().objects.get(id);
-        if (!before || !sync.edit(id, null, true)) return false;
+        if (!before || before.locked || !sync.edit(id, null, true)) return false;
         recordEdit({ id, before, deleted: true });
         if (draft?.id === id) draft = null;
         update();
         return true;
       }
+      async function changeObjects(
+        edits,
+        before = selectedItems(),
+        expected = sync.state().revision
+      ) {
+        const ok = await sync.batch(edits, expected);
+        if (ok && active()) {
+          recordEdit({ batch: before });
+          update();
+        }
+        return ok;
+      }
       function deleteSelection() {
-        return (
-          active() &&
-          mode === 'move' &&
-          selected &&
-          !fingers.size &&
-          confirmation.hidden &&
-          form.hidden &&
-          deleteObject(selected)
-        );
+        if (
+          !active() ||
+          mode !== 'move' ||
+          !selection.size ||
+          fingers.size ||
+          !confirmation.hidden ||
+          !form.hidden
+        )
+          return false;
+        const items = selectedItems();
+        if ([...items.values()].some(item => item.locked)) return false;
+        if (items.size === 1) return deleteObject(items.keys().next().value);
+        // Remove through the batch RPC so a changed revision cannot partially delete a group.
+        void sync.batch(new Map([...items.keys()].map(id => [id, null])));
+        return true;
       }
       function endStroke(cancel = false) {
         const current = stroke;
@@ -375,33 +495,102 @@
         color: $('[data-db-color]').value,
         size: +$('[data-db-size]').value / view.zoom,
       });
-      function startObject(point, touch) {
-        const objects = sync.state().objects;
-        const unit = worldUnit();
-        const prior = objects.get(selected);
-        const box = prior && E.selectionBounds(prior, 26 * unit);
+      function startObject(point, touch, additive) {
+        const state = sync.state(),
+          objects = state.objects,
+          unit = worldUnit();
+        const prior = selectedItems(objects),
+          oldBox = extent(prior.values(), unit);
         const tolerance = (touch ? 12 : 8) * unit;
-        const handle = box
-          ? E.corners(box).findIndex(
-              ([x, y]) => Math.abs(point[0] - x) <= tolerance && Math.abs(point[1] - y) <= tolerance
-            )
-          : -1;
-        selected = handle >= 0 ? selected : E.hitObject(objects, point, tolerance);
-        const original = objects.get(selected);
-        if (original)
+        const handle =
+          oldBox && !additive && ![...prior.values()].some(item => item.locked)
+            ? E.corners(oldBox).findIndex(
+                ([x, y]) =>
+                  Math.abs(point[0] - x) <= tolerance && Math.abs(point[1] - y) <= tolerance
+              )
+            : -1;
+        if (handle < 0) {
+          const hit = E.hitObject(objects, point, tolerance);
+          if (!additive && !selection.has(hit)) selection.clear();
+          if (hit) {
+            const group = objects.get(hit).group;
+            const ids = group
+              ? [...objects].filter(([, item]) => item.group === group).map(([id]) => id)
+              : [hit];
+            const remove = additive && ids.every(id => selection.has(id));
+            for (const id of ids) {
+              if (remove) selection.delete(id);
+              else selection.add(id);
+            }
+          }
+        }
+        const items = selectedItems(objects);
+        if (!additive && items.size && ![...items.values()].some(item => item.locked))
           gesture = {
-            id: selected,
-            original,
+            items,
             point,
             handle,
-            box: E.selectionBounds(original, 26 * unit),
+            box: extent(items.values(), unit),
+            revision: state.revision,
           };
         update();
+      }
+      function align(destination, gesture) {
+        const lines = [];
+        if (!guides || gesture.handle >= 0) return lines;
+        const other = [...sync.state().objects]
+          .filter(([id]) => !gesture.items.has(id))
+          .map(([, item]) => E.objectBounds(item));
+        for (const [axis, dimension] of [
+          ['x', 'w'],
+          ['y', 'h'],
+        ]) {
+          let best = 8 * worldUnit(),
+            delta = 0,
+            position;
+          for (const box of other)
+            for (const offset of [0, 0.5, 1])
+              for (const edge of [0, 0.5, 1]) {
+                const at = box[axis] + box[dimension] * edge;
+                const offsetTo = at - (destination[axis] + destination[dimension] * offset);
+                if (Math.abs(offsetTo) < best) {
+                  best = Math.abs(offsetTo);
+                  delta = offsetTo;
+                  position = at;
+                }
+              }
+          if (position !== undefined) {
+            destination[axis] += delta;
+            lines.push({ axis, position });
+          }
+          const [cross, depth] = axis === 'x' ? ['y', 'h'] : ['x', 'w'];
+          const gaps = other.flatMap(box => {
+            const lo = Math.max(destination[cross], box[cross]),
+              hi = Math.min(destination[cross] + destination[depth], box[cross] + box[depth]);
+            if (hi < lo) return [];
+            const start = Math.min(
+              destination[axis] + destination[dimension],
+              box[axis] + box[dimension]
+            );
+            const end = Math.max(destination[axis], box[axis]);
+            return end > start ? [[start, end, (hi + lo) / 2]] : [];
+          });
+          gaps.sort((a, b) => a[1] - a[0] - (b[1] - b[0]));
+          if (gaps.length) lines.push({ axis, gap: gaps[0] });
+        }
+        return lines;
       }
       function endObject(cancel = false) {
         const edit = gesture;
         gesture = null;
-        if (edit?.next && (cancel || !commit(edit.id, edit.next, true))) sync?.send('end');
+        if (edit?.next && !cancel) {
+          if (edit.next.size === 1) {
+            const [id, item] = edit.next.entries().next().value;
+            if (sync.state().revision === edit.revision && !sync.state().objects.get(id)?.locked)
+              commit(id, item, true);
+          } else void changeObjects(edit.next, edit.items, edit.revision);
+        }
+        if (edit?.next) sync?.send('end');
         update();
       }
       const pair = () => {
@@ -442,7 +631,7 @@
         const point = E.world(local, view);
         if (mode === 'move') {
           canvas.focus({ preventScroll: true });
-          startObject(point, event.pointerType === 'touch');
+          startObject(point, event.pointerType === 'touch', multi || event.shiftKey);
           return;
         }
         if (mode === 'text') {
@@ -479,14 +668,12 @@
           const point = E.world(local, view);
           const delta = point.map((value, index) => value - gesture.point[index]);
           if (!gesture.next && Math.hypot(...delta) < 2 * worldUnit()) return;
-          const next = E.transform(
-            gesture.original,
-            gesture.box,
-            E.reshape(gesture.box, delta, gesture.handle)
-          );
-          if (E.valid(next)) {
+          const destination = E.reshape(gesture.box, delta, gesture.handle);
+          gesture.guides = align(destination, gesture);
+          const next = geometry(gesture.items, gesture.box, destination);
+          if ([...next.values()].every(E.valid)) {
             gesture.next = next;
-            shareObject(gesture.id, next);
+            if (next.size === 1) shareObject(...next.entries().next().value);
             repaint();
           }
         } else if (stroke) {
@@ -526,6 +713,10 @@
           );
           const id = E.hitObject(objects, point, 2 * worldUnit());
           const existing = objects.get(id);
+          if (existing?.locked) {
+            flash('Unlock this text using Move first.');
+            return;
+          }
           openText(
             { id, point, existing, style: inkStyle() },
             existing?.source ?? existing?.text ?? ''
@@ -549,7 +740,11 @@
         endObject(true);
         textPoint = null;
         dismissText();
-        if (next !== mode) selected = null;
+        if (next !== mode) {
+          selection.clear();
+          multi = false;
+          $('[data-db="multi"]').setAttribute('aria-pressed', 'false');
+        }
         mode = next;
         for (const control of dialog.querySelectorAll('[data-db-mode]'))
           control.setAttribute('aria-pressed', String(control.dataset.dbMode === mode));
@@ -595,7 +790,8 @@
         fingers.clear();
         remote.clear();
         history.length = 0;
-        selected = draft = null;
+        draft = null;
+        selection.clear();
         textPoint = null;
         confirmRevision = null;
         confirmation.hidden = true;
@@ -691,6 +887,10 @@
         const value = text.value.trim();
         if (!editor || !value) return;
         const { id, ink, existing, point, style } = editor;
+        if (existing && sync.state().objects.get(id)?.locked) {
+          flash('This text is locked.');
+          return;
+        }
         if (existing && (existing.source ?? existing.text) === value) {
           dismissText(true);
           return;
@@ -719,7 +919,7 @@
         }
         const data = {
           ...style,
-          ...(existing && { color: existing.color, size: existing.size }),
+          ...(existing && { ...existing, color: existing.color, size: existing.size }),
           ...frame,
           kind: 'text',
           text: rendered,
@@ -775,13 +975,62 @@
           setView(E.navigate(view, center, center, action === 'zoom-in' ? 1.25 : 0.8), true, true);
         } else if (action === 'undo') {
           const edit = history.at(-1);
-          if (edit && sync.edit(edit.id, edit.before, !edit.deleted)) {
+          if (edit?.batch) {
+            if (await sync.batch(edit.batch)) {
+              history.pop();
+              update();
+            }
+          } else if (
+            edit &&
+            !sync.state().objects.get(edit.id)?.locked &&
+            sync.edit(edit.id, edit.before, !edit.deleted)
+          ) {
             history.pop();
             if (edit.before?.kind === 'ink' && mode === 'handwriting') {
               const { paths, color, size } = edit.before;
               draft = { id: edit.id, paths, style: { color, size } };
             } else if (draft?.id === edit.id) draft = null;
             update();
+          }
+        } else if (action === 'multi' || action === 'guides') {
+          if (action === 'multi') {
+            multi = !multi;
+            btn.setAttribute('aria-pressed', String(multi));
+          } else {
+            guides = !guides;
+            btn.setAttribute('aria-pressed', String(guides));
+          }
+        } else if (['group', 'ungroup', 'lock'].includes(action)) {
+          const items = selectedItems();
+          const group = root.crypto.randomUUID();
+          const locked = ![...items.values()].every(item => item.locked);
+          const edits = new Map(
+            [...items].map(([id, item]) => {
+              const next = { ...item };
+              if (action === 'group') next.group = group;
+              if (action === 'ungroup') delete next.group;
+              if (action === 'lock') next.locked = locked;
+              return [id, next];
+            })
+          );
+          if (await changeObjects(edits, items))
+            flash(
+              action === 'lock'
+                ? locked
+                  ? 'Objects locked.'
+                  : 'Objects unlocked.'
+                : action === 'group'
+                  ? 'Objects grouped.'
+                  : 'Objects ungrouped.'
+            );
+        } else if (action === 'to-process') {
+          try {
+            if (!adapter.canProcess()) throw Error('Process creation access is required.');
+            const draft = root.WorkHubDrawProcess.convert([...selectedItems().values()]);
+            adapter.openProcess(draft);
+            close(false);
+          } catch (error) {
+            flash(error.message);
           }
         } else if (action === 'convert') void convert();
         else if (action === 'delete') {

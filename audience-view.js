@@ -77,12 +77,12 @@
     const width = Math.max(
         850,
         root.WorkHubProcessCanvasArt?.dimensions(data).width || 0,
-        ...data.steps.map(s => s.x + 270)
+        ...data.steps.map(s => s.x + (s.screen?.w || s.drawShape?.w || 210) + 60)
       ),
       height = Math.max(
         450,
         root.WorkHubProcessCanvasArt?.dimensions(data).height || 0,
-        ...data.steps.map(s => s.y + 160)
+        ...data.steps.map(s => s.y + (s.screen?.h || s.drawShape?.h || 100) + 60)
       ),
       c = options.camera;
     if (
@@ -100,6 +100,16 @@
         height: c.height,
       };
     const active = data.steps.find(s => s.id === data.active);
+    if (active?.screen && !options.editable) {
+      const w = Math.max(270, active.screen.w + 100),
+        h = Math.max(190, active.screen.h + 90);
+      return {
+        x: active.x - (w - active.screen.w) / 2,
+        y: active.y - (h - active.screen.h) / 2,
+        width: w,
+        height: h,
+      };
+    }
     return !options.overview && active
       ? { x: Math.max(0, active.x - 110), y: Math.max(0, active.y - 130), width: 850, height: 450 }
       : { x: 0, y: 0, width, height };
@@ -206,6 +216,9 @@
           type: s.type,
           entity: s.entity,
           stackParent: s.stackParent,
+          screen: s.screen,
+          drawShape: s.drawShape,
+          screenKey: s.screen?.key,
         })),
         data.edges?.map(e => ({ from: e.from, to: e.to, label: e.label, failure: e.failure })),
         data.detail,
@@ -218,8 +231,14 @@
         markSignature = '';
         annotationKey = '';
         if (data.kind === 'process') {
-          const w = Math.max(850, ...data.steps.map(s => s.x + 270)),
-            h = Math.max(400, ...data.steps.map(s => s.y + 160));
+          const w = Math.max(
+              850,
+              ...data.steps.map(s => s.x + (s.screen?.w || s.drawShape?.w || 210) + 60)
+            ),
+            h = Math.max(
+              400,
+              ...data.steps.map(s => s.y + (s.screen?.h || s.drawShape?.h || 100) + 60)
+            );
           const map = new Map(data.steps.map(s => [s.id, s]));
           const edges = data.edges
             .map(e => {
@@ -232,15 +251,18 @@
             })
             .join('');
           const nodes = data.steps
-            .map(
-              s =>
-                `<g class="av-node" data-node="${esc(s.id)}" transform="translate(${s.x},${s.y})"><rect width="210" height="100" rx="${s.type === 'decision' ? 28 : 12}"/><text class="av-type" x="15" y="22">${esc(s.type.toUpperCase())}</text><text class="av-step-title">${lines(
-                  s.title
-                )
-                  .map((l, i) => `<tspan x="15" y="${45 + i * 19}">${esc(l)}</tspan>`)
-                  .join(
-                    ''
-                  )}</text>${s.entity && Object.values(s.entity).some(Boolean) ? '<text class="pc-entity-label" x="15" y="94">' + esc(Object.values(s.entity).filter(Boolean).slice(0, 3).join(' · ').slice(0, 38)) + '</text>' : ''}</g>`
+            .map(s =>
+              s.screen && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s.image)
+                ? `<g class="av-node" data-node="${esc(s.id)}" transform="translate(${s.x},${s.y})"><title>${esc(s.screen.caption || s.title)}</title><rect width="${s.screen.w}" height="${s.screen.h}"/><image href="${s.image}" width="${s.screen.w}" height="${s.screen.h}"/></g>`
+                : s.drawShape && root.WorkHubProcessCanvasArt
+                  ? `<g class="av-node av-drawn-step" data-node="${esc(s.id)}" transform="translate(${s.x},${s.y})"><path d="${root.WorkHubProcessCanvasArt.outlinePath(s, 'svg')}" stroke="${esc(s.drawShape.color)}"/><text x="${s.drawShape.w / 2}" y="${s.drawShape.h / 2 + 5}" text-anchor="middle">${esc(s.title)}</text></g>`
+                  : `<g class="av-node" data-node="${esc(s.id)}" transform="translate(${s.x},${s.y})"><rect width="210" height="100" rx="${s.type === 'decision' ? 28 : 12}"/><text class="av-type" x="15" y="22">${esc(s.type.toUpperCase())}</text><text class="av-step-title">${lines(
+                      s.title
+                    )
+                      .map((l, i) => `<tspan x="15" y="${45 + i * 19}">${esc(l)}</tspan>`)
+                      .join(
+                        ''
+                      )}</text>${s.entity && Object.values(s.entity).some(Boolean) ? '<text class="pc-entity-label" x="15" y="94">' + esc(Object.values(s.entity).filter(Boolean).slice(0, 3).join(' · ').slice(0, 38)) + '</text>' : ''}</g>`
             )
             .join('');
           host.innerHTML = `<div class="av-content"><header class="av-header"><div><span class="av-kicker">PROCESS WALKTHROUGH</span><h1>${esc(data.title)}</h1></div><span class="av-counter"></span></header><div class="av-layout"><div class="av-map"><svg class="av-graph" viewBox="0 0 ${w} ${h}" aria-label="Process diagram">${edges}${nodes}<g class="pc-link-handles"></g><g class="pc-graph-annotations"></g><path class="pc-wire-preview" hidden/><g class="av-token"><circle r="12"/><path d="M-4-5H4V5H-4Z"/></g></svg></div><aside class="av-detail"><span class="av-kicker">CURRENT STEP</span><h2>${esc(data.detail?.title || '')}</h2>${data.detail?.owner ? `<p class="av-owner">${esc(data.detail.owner)}</p>` : ''}<p>${esc(data.detail?.explanation || '')}</p>${data.detail?.expected ? `<div class="av-result"><span>EXPECTED RESULT</span><p>${esc(data.detail.expected)}</p></div>` : ''}${data.decision ? `<section class="av-question"><strong>${esc(data.decision.question)}</strong><ol>${data.decision.answers.map(a => `<li>${esc(a.label)}</li>`).join('')}</ol><small>Waiting for the presenter’s choice</small></section>` : ''}</aside></div><footer class="av-footer"><span class="av-state"></span><span>PROCESS HUB</span></footer></div><svg class="av-annotations" viewBox="0 0 1000 562.5" aria-hidden="true"></svg>`;

@@ -237,11 +237,52 @@
         if (active()) changed();
       }
     }
+    async function batch(edits, expected = revision) {
+      if (!active() || clearing || writing || pending.size || revision < 0 || expected !== revision)
+        return false;
+      if (
+        !edits.size ||
+        [...edits].some(([id, data]) => !objects.has(id) || (data !== null && !E.valid(data)))
+      )
+        return false;
+      clearing = true;
+      saveProblem = '';
+      changed();
+      try {
+        const { data, error } = await client.rpc('workhub_draw_board_batch', {
+          p_revision: expected,
+          p_changes: Object.fromEntries(edits),
+        });
+        if (!active()) return false;
+        if (error) throw error;
+        if (!data || !Array.isArray(data.objects)) throw Error('Missing board state.');
+        accept(data);
+        if (data.applied === false) {
+          saveProblem = 'The board changed. Review your selection and try again.';
+          return false;
+        }
+        send('refresh');
+        return true;
+      } catch {
+        if (active()) {
+          saveProblem = 'Could not confirm the group edit. Reconnecting…';
+          void read();
+        }
+        return false;
+      } finally {
+        clearing = false;
+        if (active()) changed();
+      }
+    }
     channel
       .on('broadcast', { event: 'board' }, ({ payload }) => {
         if (!active() || !payload || !E.uuid.test(payload.sender) || payload.sender === sender)
           return;
-        if (payload.type === 'clear' || (payload.type === 'change' && E.uuid.test(payload.value))) {
+        if (
+          payload.type === 'clear' ||
+          payload.type === 'refresh' ||
+          (payload.type === 'change' && E.uuid.test(payload.value))
+        ) {
           if (reading) refreshRequested = true;
           else void read();
         }
@@ -266,6 +307,7 @@
       state,
       edit,
       clear,
+      batch,
       send,
       stop() {
         closed = true;

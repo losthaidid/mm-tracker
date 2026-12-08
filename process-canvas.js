@@ -1743,6 +1743,8 @@
             y: s.y,
             entity: s.entity || {},
             stackParent: s.stackParent || '',
+            ...(s.screen ? { screen: copy(s.screen), image: s.image } : {}),
+            ...(s.drawShape ? { drawShape: copy(s.drawShape) } : {}),
           })),
           annotations: copy(p.annotations || []),
           edges: p.steps.flatMap(s =>

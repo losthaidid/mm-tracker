@@ -7602,3 +7602,26 @@ test('WorkHub enhancements: capture, bulk tasks, comments, reviews, folder quiz 
   assert.match(print.window.document.querySelector('.key').textContent, /The correct source/);
   api.validate(api.state());
 });
+
+test('Schedule copies one source day to several dates and skips conflicts per date', async t => {
+  const ctx = await app(t);
+  const { api, document, window } = ctx;
+  addBooking(api, document, '09:00', '10:00', { date: '2026-10-21', text: 'Source work' });
+  addBooking(api, document, '09:30', '10:30', { date: '2026-10-22', text: 'Conflict' });
+  await settle();
+  const form = await openCopyDay(ctx, '2026-10-21');
+  await api.action(form.querySelector('[data-action=schedule-copy-add-date]'));
+  await api.action(form.querySelector('[data-action=schedule-copy-add-date]'));
+  const inputs = [...form.querySelectorAll('[name=targetDate]')];
+  for (const [index, date] of [[1, '2026-10-23'], [2, '2026-10-24']]) {
+    inputs[index].value = date;
+    inputs[index].dispatchEvent(new window.Event('change', { bubbles: true }));
+  }
+  const rows = [...form.querySelectorAll('[name=booking]')];
+  assert.deepEqual(rows.map(row => [row.disabled, row.checked]), [[true, false], [false, true], [false, true]]);
+  assert.match(form.textContent, /Overlaps Conflict/);
+  submitLocal(window, form);
+  await settle();
+  assert.deepEqual(copy(api.state().schedule.filter(slot => slot.text === 'Source work').map(slot => slot.date)),
+    ['2026-10-21', '2026-10-23', '2026-10-24']);
+});

@@ -201,6 +201,14 @@
   stroke: #3a8065;
   stroke-width: 3;
 }
+.av-drawn-step > path {
+  fill: #fffef8;
+  stroke-width: 2;
+}
+.av-drawn-step[data-active='true'] > path {
+  fill: #e4efdb;
+  stroke-width: 4;
+}
 .av-type {
   font:
     10px system-ui,

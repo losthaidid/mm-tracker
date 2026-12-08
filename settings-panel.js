@@ -41,6 +41,11 @@
     },
   ];
   const ITEMS = {
+    handoverLayoutSettings: [
+      'work',
+      'Design the cover, sections, and styling of handover PDFs.',
+      'handover pdf layout',
+    ],
     hubSettingsHeader: [
       'workspace',
       'Website title and welcome subtitle.',

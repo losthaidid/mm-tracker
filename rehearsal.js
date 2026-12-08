@@ -14,6 +14,7 @@
     let selection = new Set(),
       selectionMode = false,
       selectionProcess = '',
+      focusedLane = '',
       marquee = null;
     let owner = '',
       processId = '',
@@ -193,6 +194,7 @@
       marquee?.element.remove();
       marquee = null;
       selection.clear();
+      focusedLane = selectionProcess = '';
       selectionMode = false;
       demo = E.seed('__demo__', now());
     }
@@ -866,7 +868,7 @@
     }
     function linkPorts(step) {
       return (
-        `<svg class="ph-link-outline" viewBox="0 0 210 100" aria-hidden="true"><path data-link-outline="${esc(step.id)}" d="${A.outlinePath(step)}"/></svg>` +
+        `<svg class="ph-link-outline" viewBox="0 0 ${A.cardSize(step).w} ${A.cardSize(step).h}" aria-hidden="true"><path data-link-outline="${esc(step.id)}" d="${A.outlinePath(step)}"/></svg>` +
         ['in', 'out']
           .map(
             direction =>
@@ -878,6 +880,7 @@
     function graph(p, colors) {
       if (selectionProcess !== p.id) {
         selectionProcess = p.id;
+        focusedLane = '';
         selection.clear();
         linkSelection.clear();
         activeLink = linkGesture = null;
@@ -893,7 +896,7 @@
         .map(s => {
           const lane = laneName(s),
             color = colors.get(lane);
-          return `<article class="rehearsal-node" data-node="${esc(s.id)}" data-selected="${selection.has(s.id)}" data-link-source="${linkFrom === s.id}" data-type="${s.type}"${color ? ` data-swimlane="${esc(lane)}"` : ''} style="left:${s.x}px;top:${s.y}px${color ? ';--ph-lane-color:' + color : ''}">${p.id !== '__demo__' ? `<button type="button" class="rehearsal-drag" data-rehearsal-drag="${esc(s.id)}" aria-label="Move ${esc(s.title)}. Drag or use arrow keys.">⠿</button>` + (mode !== 'present' ? linkPorts(s) : '') : ''}<button type="button" class="rehearsal-node-main" data-rehearsal="inspect" data-id="${esc(s.id)}"><span class="rehearsal-node-icon">${ICONS[s.type]}</span><span><small>${esc(s.type)}${s.tcode ? ' · ' + esc(s.tcode) : ''}</small><strong>${esc(s.title)}</strong>${color ? `<span class="ph-node-lane" title="${esc(lane)}">${esc(lane)}</span>` : ''}</span></button><span class="rehearsal-node-state" aria-hidden="true"></span><div class="rehearsal-particles" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i style="--particle:${i}"></i>`).join('')}</div></article>`;
+          return `<article class="rehearsal-node" data-node="${esc(s.id)}" data-selected="${selection.has(s.id)}" data-link-source="${linkFrom === s.id}" data-type="${s.type}"${color ? ` data-swimlane="${esc(lane)}"` : ''} ${s.screen ? ` data-image-step style="left:${s.x}px;top:${s.y}px;width:${s.screen.w}px;height:${s.screen.h}px${color ? ';--ph-lane-color:' + color : ''}"` : s.drawShape ? ` data-drawn-step style="left:${s.x}px;top:${s.y}px;width:${s.drawShape.w}px;height:${s.drawShape.h}px"` : ` style="left:${s.x}px;top:${s.y}px${color ? ';--ph-lane-color:' + color : ''}"`}>${p.id !== '__demo__' ? `<button type="button" class="rehearsal-drag" data-rehearsal-drag="${esc(s.id)}" aria-label="Move ${esc(s.title)}. Drag or use arrow keys.">⠿</button>` + (mode !== 'present' ? linkPorts(s) : '') : ''}${s.screen ? root.WorkHubProcessScreenshots?.picture(s, mode === 'present' || !linkFrom) + button('inspect', esc(s.screen.caption || s.title), `data-id="${esc(s.id)}"`, 'ph-screen-caption') : `${s.drawShape ? `<svg class="ph-drawn-shape" viewBox="0 0 ${s.drawShape.w} ${s.drawShape.h}" aria-hidden="true">${root.WorkHubDrawProcess?.shape(s) || ''}</svg>` : ''}<button type="button" class="rehearsal-node-main" data-rehearsal="inspect" data-id="${esc(s.id)}"><span class="rehearsal-node-icon">${ICONS[s.type]}</span><span><small>${esc(s.type)}${s.tcode ? ' · ' + esc(s.tcode) : ''}</small><strong>${esc(s.title)}</strong>${color ? `<span class="ph-node-lane" title="${esc(lane)}">${esc(lane)}</span>` : ''}</span></button>`}<span class="rehearsal-node-state" aria-hidden="true"></span><div class="rehearsal-particles" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i style="--particle:${i}"></i>`).join('')}</div></article>`;
         })
         .join(
           ''
@@ -979,7 +982,7 @@
         )}</select></label>${field('objective', 'Purpose / intended outcome', true)}${field('notes', 'Description & context', true)}${field('presenterNotes', 'Private presenter notes (hidden in presentation)', true)}${canvasLinks(p)}</form></details>`;
     }
     function canvasToolbar(p, isSaved, isPresent) {
-      return `<div class="rehearsal-stage-bar"><div class="ph-flow-identity"><span class="ph-signal" aria-hidden="true"></span><div><strong>${esc(p.name)}</strong><span id="rehearsalStatus" aria-live="polite"></span></div></div><div class="actions ph-edit-tools">${isSaved && !isPresent ? button('add-step', '＋ Step', `aria-pressed="${paletteOpen}"`) + button('link-mode', '↗ Link steps', `aria-pressed="${!!linkFrom}"`) + button('manage-links', 'Unlink') + button('delete-steps', 'Delete selection', 'title="Delete selected steps or links"') + button('undo-canvas', '↶ Undo', editHistory.length ? '' : 'disabled') + button('layout', 'Auto arrange') : ''}${!isPresent ? button('pan-mode', '✥ Explore', `aria-pressed="${!selectionMode}"`) + button('select-mode', '▧ Box select', `aria-pressed="${selectionMode}" title="Drag a box around steps to move or delete them together"`) + button('select-all', 'Select all') : ''}${button('details', '▤ Details', `aria-pressed="${panelOpen}"`)}${button('shortcuts', '⌨ Shortcuts', 'title="Keyboard shortcuts (?)" aria-keyshortcuts="? F1"')}</div></div>`;
+      return `<div class="rehearsal-stage-bar"><div class="ph-flow-identity"><span class="ph-signal" aria-hidden="true"></span><div><strong>${esc(p.name)}</strong><span id="rehearsalStatus" aria-live="polite"></span></div></div><div class="actions ph-edit-tools">${isSaved && !isPresent ? button('add-step', '＋ Step', `aria-pressed="${paletteOpen}"`) + button('screen-add', 'Add screenshot') + button('link-mode', '↗ Link steps', `aria-pressed="${!!linkFrom}"`) + button('manage-links', 'Unlink') + button('delete-steps', 'Delete selection', 'title="Delete selected steps or links"') + button('undo-canvas', '↶ Undo', editHistory.length ? '' : 'disabled') + button('layout', 'Auto arrange') : ''}${!isPresent ? button('pan-mode', '✥ Explore', `aria-pressed="${!selectionMode}"`) + button('select-mode', '▧ Box select', `aria-pressed="${selectionMode}" title="Drag a box around steps to move or delete them together"`) + button('select-all', 'Select all') : ''}${button('phone-remote', 'Phone remote') + button('details', '▤ Details', `aria-pressed="${panelOpen}"`)}${button('shortcuts', '⌨ Shortcuts', 'title="Keyboard shortcuts (?)" aria-keyshortcuts="? F1"')}</div></div>`;
     }
     function playbackDock() {
       return `<div class="ph-playback-dock" role="group" aria-label="Canvas playback controls"><div class="ph-dock-live"><i aria-hidden="true"></i><span id="phPlaybackState">LIVE FLOW</span><span class="ph-selection-count" role="status">${selection.size ? selection.size + ' selected' : ''}</span></div><div class="rehearsal-playbar">${button('back', '↶', 'aria-label="Previous step / rewind"')}${button('play', paused ? 'Play' : 'Pause', 'id="rehearsalPlay"', 'primary small')}${button('next', '↷', 'aria-label="Next step"')}${button('restart', '↺', 'aria-label="Restart"')}${button('sound', soundLabel(), 'id="rehearsalSound" aria-pressed="false" aria-describedby="rehearsalAudioStatus"')}${button('zoom-out', '−', 'aria-label="Zoom out"')}<span class="ph-zoom">${Math.round(zoom * 100)}%</span>${button('zoom-in', '＋', 'aria-label="Zoom in"')}${button('fit', 'Fit')}${button('follow', '◎ Follow', `aria-pressed="${followCamera}"`)}<details class="ph-dock-options" data-ph-panel="playback"><summary aria-label="Playback settings" title="Playback settings">⚙</summary><div><label>Decisions<select id="rehearsalDecisionMode"><option value="auto"${!interactive ? ' selected' : ''}>Automatic · explore connected paths</option><option value="interactive"${interactive ? ' selected' : ''}>Interactive · ask me</option></select></label><label>Speed<select id="rehearsalSpeed">${[0.5, 1, 1.5, 2].map(v => `<option value="${v}"${v === prefs().speed ? ' selected' : ''}>${v}×</option>`).join('')}</select></label><label>Volume<input id="rehearsalVolume" aria-label="Rehearsal volume" type="range" min="0" max="1" step="0.05" value="${prefs().volume}"></label><p id="rehearsalAudioStatus" class="hub-meta" role="status">${esc(audioMessage())}</p></div></details></div></div>`;
@@ -1019,7 +1022,7 @@
     }
     function laneLegend(colors, lanes) {
       return colors.size
-        ? `<div class="ph-lane-legend"><strong>Swimlanes</strong><ul aria-label="Jump to a swimlane" role="list">${[...colors].map(([name, color]) => `<li style="--ph-lane-color:${color}">${laneButton(name, lanes.get(name)[0].step, color)}</li>`).join('')}</ul></div>`
+        ? `<div class="ph-lane-legend"><strong>Swimlanes</strong> ${button('lane-clear', 'Show all', 'data-lane-clear hidden')}<ul aria-label="Jump to a swimlane" role="list">${[...colors].map(([name, color]) => `<li style="--ph-lane-color:${color}">${laneButton(name, lanes.get(name)[0].step, color)}</li>`).join('')}</ul></div>`
         : '';
     }
     function laneFlow(p) {
@@ -1103,6 +1106,7 @@
       const p = model();
       if (selectionProcess !== p.id) {
         selectionProcess = p.id;
+        focusedLane = '';
         selection.clear();
         linkSelection.clear();
         activeLink = linkGesture = null;
@@ -1146,7 +1150,7 @@
         p = model(),
         row = (label, value) => (value ? `<dt>${label}</dt><dd>${esc(value)}</dd>` : '');
       const routes = [step.next, ...(step.alternatives || [])].filter(Boolean);
-      return `<span class="hub-kicker">${presenting ? 'FOLLOW THE PROCESS' : 'STEP DETAILS'}</span><div class="rehearsal-detail-title"><span>${ICONS[step.type]}</span><h3>${esc(step.title)}</h3></div>${step.tcode ? `<span class="rehearsal-tcode">${esc(step.tcode)}</span>` : ''}<dl>${row('Who handles it', step.owner)}${row('Before you start', step.prerequisites)}${row('What happens', presenting ? step.audienceText || step.instruction : step.instruction)}${row('Inputs', step.inputs)}${row('Expected result', step.expected)}${row('Outputs', step.outputs)}${row('System / tool', step.system)}${row('Typical working time', step.workingTime)}${!presenting ? row('If it fails / common errors', step.failure) + row('Configuration / setup', step.configuration) + row('Testing checklist', step.testing) : ''}</dl>${step.image ? `<a class="rehearsal-image-link" href="${esc(step.image)}" target="_blank" rel="noopener"><img src="${esc(step.image)}" alt="Reference screenshot for ${esc(step.title)}"></a>` : ''}${!presenting && step.link ? `<a href="${esc(step.link)}" target="_blank" rel="noopener noreferrer">Open reference ↗</a>` : ''}${!presenting ? a.recordLinks?.(step) || '' : ''}${decisionHTML(step)}<div class="rehearsal-branches"><strong>Explore an outcome</strong>${button('success', 'Follow success', `data-id="${esc(step.id)}"`)}${button('failure', 'What if this fails?', `data-id="${esc(step.id)}"`)}${routes.length > 1 ? `<strong>Alternative routes</strong>${routes.map(id => button('route', esc(p.steps.find(s => s.id === id)?.title || id), `data-id="${esc(step.id)}" data-next="${esc(id)}"`)).join('')}` : ''}</div>${p.id !== '__demo__' && !presenting ? button('edit-step', 'Edit this step', `data-id="${esc(step.id)}"`, 'primary small') + button('link-from', '↗ Link from this step', `data-id="${esc(step.id)}"`) : ''}`;
+      return `<span class="hub-kicker">${presenting ? 'FOLLOW THE PROCESS' : 'STEP DETAILS'}</span><div class="rehearsal-detail-title"><span>${ICONS[step.type]}</span><h3>${esc(step.title)}</h3></div>${step.tcode ? `<span class="rehearsal-tcode">${esc(step.tcode)}</span>` : ''}<dl>${row('Who handles it', step.owner)}${row('Before you start', step.prerequisites)}${row('What happens', presenting ? step.audienceText || step.instruction : step.instruction)}${row('Inputs', step.inputs)}${row('Expected result', step.expected)}${row('Outputs', step.outputs)}${row('System / tool', step.system)}${row('Typical working time', step.workingTime)}${!presenting ? row('If it fails / common errors', step.failure) + row('Configuration / setup', step.configuration) + row('Testing checklist', step.testing) : ''}</dl>${step.image ? `<a class="rehearsal-image-link" href="${esc(step.image)}" target="_blank" rel="noopener"><img src="${esc(step.image)}" alt="Reference screenshot for ${esc(step.title)}"></a>` : ''}${!presenting && step.link ? `<a href="${esc(step.link)}" target="_blank" rel="noopener noreferrer">Open reference ↗</a>` : ''}${!presenting ? a.recordLinks?.(step) || '' : ''}${decisionHTML(step)}<div class="rehearsal-branches"><strong>Explore an outcome</strong>${button('success', 'Follow success', `data-id="${esc(step.id)}"`)}${button('failure', 'What if this fails?', `data-id="${esc(step.id)}"`)}${routes.length > 1 ? `<strong>Alternative routes</strong>${routes.map(id => button('route', esc(p.steps.find(s => s.id === id)?.title || id), `data-id="${esc(step.id)}" data-next="${esc(id)}"`)).join('')}` : ''}</div>${p.id !== '__demo__' && !presenting ? (step.screen ? button('screen-edit', 'Edit screenshot & hotspots', `data-id="${esc(step.id)}"`) : button('screen-edit', 'Use screenshot as step', `data-id="${esc(step.id)}"`)) + button('edit-step', 'Edit this step', `data-id="${esc(step.id)}"`, 'primary small') + button('link-from', '↗ Link from this step', `data-id="${esc(step.id)}"`) : ''}`;
     }
     function closeOverlay() {
       if (!overlay) return;
@@ -1587,8 +1591,8 @@
     function centerStep(step, behavior) {
       const view = $('rehearsalViewport');
       if (!view) return;
-      const left = Math.max(0, (step.x + 105) * zoom - view.clientWidth / 2),
-        top = Math.max(0, (step.y + 50) * zoom - view.clientHeight / 2);
+      const left = Math.max(0, (step.x + A.cardSize(step).w / 2) * zoom - view.clientWidth / 2),
+        top = Math.max(0, (step.y + A.cardSize(step).h / 2) * zoom - view.clientHeight / 2);
       if (view.scrollTo) view.scrollTo({ left, top, behavior });
       else {
         view.scrollLeft = left;
@@ -1596,8 +1600,23 @@
       }
     }
     function camera(step) {
-      if (followCamera && !pan && !motionOff() && prefs().effects !== 'quiet')
+      if (
+        (followCamera || (mode === 'present' && step.screen)) &&
+        !pan &&
+        !motionOff() &&
+        prefs().effects !== 'quiet'
+      ) {
+        if (mode === 'present' && step.screen) {
+          const view = $('rehearsalViewport');
+          const fit = Math.min(
+            (view.clientWidth - 48) / step.screen.w,
+            (view.clientHeight - 48) / step.screen.h,
+            1.5
+          );
+          if (fit > 0.2) zoomCanvas(fit);
+        }
         centerStep(step, 'smooth');
+      }
     }
     function paint(playSound = true) {
       const rootEl = $('rehearsalRoot');
@@ -1824,6 +1843,8 @@
       videoJobs?.mount();
       sentences?.sync();
       imageImport?.sync();
+      root.WorkHubProcessScreenshots?.sync();
+      phoneRemote?.sync();
       presenter?.sync();
       if (a.active && !a.active()) {
         closeOverlay();
@@ -1873,6 +1894,7 @@
       }
       syncLinkTools();
       syncCanvasModes();
+      paintLane();
       for (const [key, edge] of linkSelection)
         if (!p.steps.some(s => s.id === edge.from && E.connections(s).includes(edge.to)))
           linkSelection.delete(key);
@@ -2182,7 +2204,7 @@
           changes: E.changes(value('changes')),
           duration: Number(value('duration')),
           link: value('link').trim(),
-          image: value('image'),
+          image: old.screen ? old.image : value('image'),
           alternatives: [...form.querySelectorAll('[name="alternatives"]:checked')]
             .map(el => el.value)
             .filter(id => id !== value('next')),
@@ -2297,11 +2319,173 @@
       const r = $('rehearsalBoard')?.getBoundingClientRect();
       return r ? { x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom } : null;
     }
+    function paintLane() {
+      const p = model(),
+        board = $('rehearsalBoard');
+      if (!board) return;
+      const ids = new Set(
+        p.steps.filter(step => laneName(step) === focusedLane).map(step => step.id)
+      );
+      const handoffs = new Set(ids);
+      for (const step of p.steps)
+        for (const to of E.connections(step)) {
+          if (ids.has(step.id)) handoffs.add(to);
+          if (ids.has(to)) handoffs.add(step.id);
+        }
+      for (const node of board.querySelectorAll('[data-node]'))
+        node.toggleAttribute('data-lane-dim', !!focusedLane && !handoffs.has(node.dataset.node));
+      for (const edge of board.querySelectorAll('.rehearsal-edge'))
+        edge.toggleAttribute(
+          'data-lane-dim',
+          !!focusedLane && !ids.has(edge.dataset.from) && !ids.has(edge.dataset.to)
+        );
+      document.querySelector('[data-lane-clear]')?.toggleAttribute('hidden', !focusedLane);
+    }
+    function screenEditor(step, file, position) {
+      if (!saved(model()) || editing || mode === 'present') return;
+      const permission = () => !a.can || a.can('processhub', draft ? 'create' : 'edit');
+      if (!permission()) throw Error('Process editing access is required.');
+      root.WorkHubProcessScreenshots.open(
+        {
+          model,
+          library,
+          owner: a.owner,
+          drafting: () => !!draft,
+          valid: () => a.ready() && mode !== 'present' && (!a.active || a.active()) && permission(),
+          save({ stepId, title, image, screen, targets, position }) {
+            guard(owner);
+            if (!permission()) throw Error('Process editing access is required.');
+            const current = model(),
+              view = $('rehearsalViewport');
+            const change = row => {
+              let node = row.steps.find(s => s.id === stepId);
+              if (!node) {
+                if (row.steps.length >= (row.hubId ? 200 : 80))
+                  throw Error('This process has reached its step limit.');
+                node = {
+                  ...E.seed('temporary', now(), true).steps[0],
+                  id: uid(),
+                  type: 'document',
+                  x: A.clamp(
+                    position?.x ?? (view.scrollLeft + view.clientWidth / 2) / zoom - screen.w / 2,
+                    0,
+                    4000
+                  ),
+                  y: A.clamp(
+                    position?.y ?? (view.scrollTop + view.clientHeight / 2) / zoom - screen.h / 2,
+                    0,
+                    4000
+                  ),
+                };
+                node.next = '';
+                row.steps.push(node);
+              }
+              Object.assign(node, { title, image, screen });
+              for (const spot of screen.hotspots)
+                if (!E.connections(node).includes(spot.to)) E.connect(row, node.id, spot.to);
+            };
+            let result;
+            if (!targets.length) result = saveMutation(change);
+            else
+              result = a.mutate(d => {
+                const rows = E.library(d);
+                const group = new Map([[current.id, rows.find(p => p.id === current.id)]]);
+                for (const target of targets) {
+                  const row = rows.find(p => p.id === target.p.id);
+                  const node = row?.steps.find(s => s.id === target.step.id);
+                  if (
+                    !node ||
+                    node.image !== target.step.image ||
+                    node.screen?.key !== target.step.screen.key
+                  )
+                    throw Error('A screenshot changed. Reopen the replacement preview.');
+                  node.image = image;
+                  node.screen = {
+                    ...node.screen,
+                    ...root.WorkHubProcessScreenshots.sizes(node.screen.w, screen.ratio),
+                    ratio: screen.ratio,
+                    key: screen.key,
+                  };
+                  group.set(row.id, row);
+                }
+                change(group.get(current.id));
+                for (const row of group.values()) {
+                  row.updatedAt = now();
+                  E.store(d, row);
+                }
+              });
+            if (result === false) throw Error('The screenshot change could not be saved.');
+          },
+        },
+        step,
+        file,
+        position
+      );
+    }
     async function handle(el) {
       guard(owner);
       const action = el.dataset.rehearsal,
         id = el.dataset.id,
         p = model();
+      if (action === 'screen-add' || action === 'screen-edit') {
+        screenEditor(id);
+        return;
+      }
+      if (action === 'phone-remote') {
+        phoneRemote?.pair();
+        return;
+      }
+      if (action === 'lane-clear') {
+        focusedLane = '';
+        paintLane();
+        return;
+      }
+      if (action === 'screen-hotspot') {
+        if (editing || linkFrom) return;
+        const step = p.steps.find(s => s.id === id);
+        const spot = step?.screen?.hotspots[Number(el.dataset.index)];
+        if (!spot) return;
+        const at = route.entries.findIndex((entry, i) => i >= index && entry.id === id);
+        const visit = at < 0 ? route.entries.findIndex(entry => entry.id === id) : at;
+        const answer = E.answers(step).findIndex(answer => answer.next === spot.to);
+        if (visit >= 0 && answer >= 0 && step.decision) {
+          index = visit;
+          chooseAnswer(id, answer);
+        } else if (visit >= 0 && E.connections(step).includes(spot.to)) {
+          if (step.failNext === spot.to) overrides[id] = 'failure';
+          else {
+            overrides[id] = 'success';
+            routeChoices[id] = spot.to;
+          }
+          rebuild();
+          const start = route.entries.findIndex(
+            entry => entry.id === id && entry.nextId === spot.to
+          );
+          index = Math.min(route.entries.length - 1, Math.max(0, start + 1));
+          elapsed = 0;
+          selected = '';
+          paintKey = '';
+          paint(false);
+          centerStep(
+            p.steps.find(s => s.id === spot.to),
+            'smooth'
+          );
+        } else {
+          route = E.plan({ ...p, startId: spot.to }, scenario(p), overrides, routeChoices);
+          index = elapsed = 0;
+          answered.clear();
+          reverse = null;
+          visitChoices = {};
+          selected = '';
+          paintKey = '';
+          paint(false);
+          centerStep(
+            p.steps.find(s => s.id === spot.to),
+            'smooth'
+          );
+        }
+        return;
+      }
       if (action === 'shortcuts') {
         root.WorkHubProcessShortcuts?.guide($('rehearsalRoot'), { readOnly: mode === 'present' });
         return;
@@ -2650,6 +2834,8 @@
           a.tell('Save or cancel the open step details before jumping to a swimlane.');
           return;
         }
+        focusedLane = laneName(step);
+        paintLane();
         inspect(step.id, false);
         centerStep(step, 'instant');
         const card = [...$('rehearsalBoard').querySelectorAll('[data-node]')].find(
@@ -2777,6 +2963,25 @@
       event.preventDefault();
       void handle(el).catch(err => a.tell(err.message, true));
     });
+    document.addEventListener('paste', event => {
+      if (
+        !a.active?.() ||
+        event.defaultPrevented ||
+        event.target.closest?.('input,textarea,[contenteditable]') ||
+        document.querySelector('dialog[open]:not(#processHubOverlay)')
+      )
+        return;
+      const file = Array.from(event.clipboardData?.files || []).find(file =>
+        file.type.startsWith('image/')
+      );
+      if (!file || !saved(model()) || mode === 'present' || editing) return;
+      event.preventDefault();
+      try {
+        screenEditor('', file);
+      } catch (error) {
+        a.tell(error.message, true);
+      }
+    });
     document.addEventListener('dragstart', event => {
       const el = event.target.closest?.('[data-step-type]');
       if (!el || !saved(model())) return;
@@ -2787,7 +2992,9 @@
       if (
         saved(model()) &&
         event.target.closest?.('#rehearsalViewport') &&
-        [...event.dataTransfer.types].includes('application/x-workhub-process-step')
+        [...event.dataTransfer.types].some(
+          type => type === 'application/x-workhub-process-step' || type === 'Files'
+        )
       ) {
         event.preventDefault();
         event.dataTransfer.dropEffect = 'copy';
@@ -2795,6 +3002,18 @@
     });
     document.addEventListener('drop', event => {
       if (!saved(model()) || !event.target.closest?.('#rehearsalViewport')) return;
+      const image = Array.from(event.dataTransfer.files || []).find(file =>
+        file.type.startsWith('image/')
+      );
+      if (image) {
+        event.preventDefault();
+        try {
+          screenEditor('', image, boardPoint(event));
+        } catch (error) {
+          a.tell(error.message, true);
+        }
+        return;
+      }
       const type = event.dataTransfer.getData('application/x-workhub-process-step');
       if (!E.TYPES.includes(type)) return;
       event.preventDefault();
@@ -3065,7 +3284,12 @@
         selection = new Set(marquee.base);
         if (w + h > 4)
           for (const s of model().steps)
-            if (s.x <= x + w && s.x + 210 >= x && s.y <= y + h && s.y + 100 >= y)
+            if (
+              s.x <= x + w &&
+              s.x + A.cardSize(s).w >= x &&
+              s.y <= y + h &&
+              s.y + A.cardSize(s).h >= y
+            )
               selection.add(s.id);
         paintSelection();
         return;
@@ -3793,6 +4017,8 @@
           y: s.y,
           entity: s.entity || {},
           stackParent: s.stackParent || '',
+          ...(s.screen ? { screen: E.copy(s.screen), image: s.image } : {}),
+          ...(s.drawShape ? { drawShape: E.copy(s.drawShape) } : {}),
         })),
         edges: p.steps.flatMap(s =>
           E.connections(s).map(next => ({
@@ -3937,6 +4163,63 @@
       },
       tell: a.tell,
     });
+    let phoneLaser;
+    const phoneRemote = root.WorkHubProcessPhone?.install({
+      owner: a.owner,
+      enabled: () => a.ready() && (!a.can || a.can('processhub', 'view')),
+      client: () => a.cloud?.().client,
+      active: () => !!$('rehearsalRoot') && (!a.active || a.active()),
+      tell: a.tell,
+      state() {
+        const p = model(),
+          entry = route?.entries[index];
+        const step = p.steps.find(s => s.id === entry?.id);
+        return {
+          title: step?.title || p.name,
+          step: step?.id || '',
+          speed: prefs().speed,
+          playing: !paused && !pendingDecision() && !motionOff(),
+          branches: step ? E.answers(step).map(answer => answer.label) : [],
+        };
+      },
+      async command(action, value) {
+        if (action === 'laser') {
+          const view = $('rehearsalViewport');
+          if (!view) return;
+          let point = view.querySelector('.ph-remote-pointer');
+          clearTimeout(phoneLaser);
+          if (!value) {
+            point?.remove();
+            presenter?.remotePointer?.(null);
+            return;
+          }
+          if (!point) {
+            point = document.createElement('i');
+            point.className = 'ph-remote-pointer';
+            view.append(point);
+          }
+          point.style.left = view.scrollLeft + value[0] * view.clientWidth + 'px';
+          point.style.top = view.scrollTop + value[1] * view.clientHeight + 'px';
+          presenter?.remotePointer?.(value);
+          phoneLaser = setTimeout(() => {
+            point.remove();
+            presenter?.remotePointer?.(null);
+          }, 700);
+          return;
+        }
+        if (editing) return;
+        if (action === 'speed') {
+          const speed = $('rehearsalSpeed');
+          if (speed) {
+            speed.value = value;
+            speed.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        } else if (action === 'branch') {
+          const step = route?.entries[index]?.id;
+          if (step && step === value.step) chooseAnswer(step, value.index);
+        } else await handle({ dataset: { rehearsal: action } });
+      },
+    });
     const busy = () => !!draft || editing;
     function adoptImported(candidate, message) {
       guard(owner);
@@ -3979,6 +4262,7 @@
     });
     return {
       sentences,
+      adoptBoard: candidate => adoptImported(candidate, 'Draw Board process draft opened.'),
       render,
       mount,
       saveForm,

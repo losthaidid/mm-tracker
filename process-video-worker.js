@@ -2,9 +2,9 @@
 'use strict';
 self.window = self;
 importScripts(
-  './rehearsal-engine.js?v=20261108-sentences-1',
-  './process-canvas-art.js?v=20261027-freehand-1',
-  './process-hub-files.js?v=20261129-video-background-1'
+  './rehearsal-engine.js?v=20261208-drafts-1',
+  './process-canvas-art.js?v=20261208-drafts-1',
+  './process-hub-files.js?v=20261208-drafts-1'
 );
 
 const unsigned = (value, length = Math.max(1, Math.ceil(Math.log2(value + 1) / 8))) => {
@@ -139,7 +139,10 @@ async function encode({ process, options }) {
   const files = self.WorkHubProcessFiles;
   const { width, height, frameRate } = files.videoSettings;
   const canvas = new OffscreenCanvas(width, height);
-  const scene = files.videoScene(process, canvas, options);
+  const scene = files.videoScene(process, canvas, {
+    ...options,
+    images: await files.loadScreens(process),
+  });
   const config = {
     codec: 'vp8',
     width,

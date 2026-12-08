@@ -19,6 +19,7 @@
     name: item.name,
     savedAt: item.savedAt,
     owner: item.owner,
+    blockType: item.blockType,
   });
   let connection;
   function database() {
@@ -64,8 +65,12 @@
         request.onsuccess = () => {
           result = request.result;
           if (kind === 'list') return;
-          if (result.length >= 12 && !result.some(item => item.id === key)) {
-            message = 'Keep up to 12 saved FDS templates and drafts on this device.';
+          const blocks = record.kind === 'block';
+          const category = result.filter(item => (item.kind === 'block') === blocks);
+          if (category.length >= (blocks ? 50 : 12) && !category.some(item => item.id === key)) {
+            message = blocks
+              ? 'Keep up to 50 reusable FDS blocks on this device.'
+              : 'Keep up to 12 saved FDS templates and drafts on this device.';
             tx.abort();
             return;
           }
@@ -133,6 +138,7 @@
     let listStarted = false,
       dirty = false;
     let lastClear = [];
+    let blockKey = '';
     const content = root.WorkHubFdsClear;
     const clearPicker = content?.create(
       () => canPreview() && a.active() && owner === a.owner() && !!template && !busy
@@ -196,14 +202,15 @@
       }
     }
     function library() {
-      if (!saved.length && !storageNote)
+      const documents = saved.filter(item => item.kind !== 'block');
+      if (!documents.length && !storageNote)
         return '<p class="fds-help">Save a template to reuse it here. Saved templates and drafts are stored in this browser.</p>';
       return (
         (storageNote ? '<p class="fds-help">' + esc(storageNote) + '</p>' : '') +
-        (saved.length
+        (documents.length
           ? '<div class="fds-controls"><label>Saved on this device<select id="fdsSaved">' +
             option('', 'Choose a saved template or draft', savedKey) +
-            saved
+            documents
               .map(item =>
                 option(
                   item.id,
@@ -387,6 +394,57 @@
         '</p></div></div>'
       );
     }
+    function blockTarget() {
+      const section = template.sections.find(item => item.id === target);
+      if (section)
+        return {
+          type: 'text',
+          rows: [section.fields.map(field => ({ field, id: '' }))],
+          pattern: [section.fields.length],
+        };
+      const table = template.tables.find(item => item.id === target);
+      if (!table) return null;
+      const rows = table.rows
+        .filter(row => !row.header && row.index !== 0)
+        .flatMap(row => {
+          const map = id => ({
+            fields: row.cells.flatMap(cell => cell.fields.map(field => ({ field, id }))),
+            pattern: row.cells.map(cell => cell.fields.length),
+          });
+          return [
+            ...(!changes.omitted.includes(row.id) ? [map('')] : []),
+            ...changes.added.filter(entry => entry.rowId === row.id).map(entry => map(entry.id)),
+          ];
+        });
+      return {
+        type: 'table',
+        rows: rows.map(row => row.fields),
+        pattern: rows.map(row => row.pattern),
+      };
+    }
+    function blockControls() {
+      const current = blockTarget();
+      if (!current?.rows.some(row => row.length)) return '';
+      const blocks = saved.filter(item => item.kind === 'block' && item.blockType === current.type);
+      if (!blocks.some(item => item.id === blockKey)) blockKey = '';
+      return (
+        '<fieldset class="fds-content-blocks"><legend>Reusable content blocks</legend>' +
+        '<label>New block name<input id="fdsBlockName" maxlength="64"></label>' +
+        button('save-block', 'Save current content as block') +
+        (blocks.length
+          ? '<label>Saved block<select id="fdsBlock">' +
+            option('', 'Choose a block', blockKey) +
+            blocks.map(block => option(block.id, block.name, blockKey)).join('') +
+            '</select></label>' +
+            button('apply-block', 'Apply to this section', blockKey ? '' : 'disabled') +
+            button('delete-block', 'Delete saved block', blockKey ? '' : 'disabled')
+          : '') +
+        (current.type === 'table'
+          ? '<p class="fds-help">Blocks use data rows. Column headings and table formatting stay in the template.</p>'
+          : '') +
+        '</fieldset>'
+      );
+    }
     function editor() {
       if (!template) return '';
       const table = template.tables.find(item => item.id === target);
@@ -413,6 +471,7 @@
         '</p>' +
         '<div class="fds-slots">' +
         pane +
+        blockControls() +
         '</div></section>'
       );
     }
@@ -531,6 +590,7 @@
       changes = snapshot?.changes || E.empty();
       lastClear = [];
       draftId = snapshot ? key : '';
+      blockKey = '';
       sourceTemplateId = snapshot ? snapshot.sourceTemplateId || '' : key;
       target = next.tables[0]?.id || next.sections[0]?.id || next.pictures[0]?.id || '';
       rowKey = '';
@@ -638,6 +698,77 @@
           }
           await updateLibrary(account, serial);
           show('Saved item deleted.');
+        } else if (op === 'save-block' || op === 'apply-block' || op === 'delete-block') {
+          const current = blockTarget();
+          if (!current) return;
+          if (op === 'save-block') {
+            const name = label(arg);
+            if (!name) throw Error('Enter a name for this content block.');
+            const values = current.rows.map(row =>
+              row.map(({ field, id }) => fieldValue(field, id))
+            );
+            if (JSON.stringify(values).length > 250000)
+              throw Error('This content block is too large.');
+            const key = id();
+            await stored(account, 'save', key, {
+              owner: account,
+              id: key,
+              name,
+              kind: 'block',
+              blockType: current.type,
+              values,
+              pattern: current.pattern,
+              savedAt: Date.now(),
+            });
+            check(account, serial);
+            blockKey = key;
+            await updateLibrary(account, serial);
+            show('Reusable content block saved.');
+          } else {
+            const record = await stored(account, 'read', blockKey);
+            check(account, serial);
+            if (!record || record.kind !== 'block' || record.blockType !== current.type)
+              throw Error('Choose a compatible saved content block.');
+            if (op === 'delete-block') {
+              if (!(await root.WorkHubDialogs.confirm('Delete this reusable content block?')))
+                return;
+              check(account, serial);
+              await stored(account, 'delete', record.id);
+              check(account, serial);
+              blockKey = '';
+              await updateLibrary(account, serial);
+              show('Content block deleted.');
+            } else {
+              if (
+                record.values.length > current.rows.length ||
+                record.values.some(
+                  (row, i) =>
+                    row.length !== current.rows[i].length ||
+                    JSON.stringify(record.pattern[i]) !== JSON.stringify(current.pattern[i])
+                )
+              )
+                throw Error(
+                  'Choose a section with matching editable fields and enough data rows. For tables, add formatted rows first if needed.'
+                );
+              if (
+                !(await root.WorkHubDialogs.confirm(
+                  'Replace the matching content in this section with the saved block?'
+                ))
+              )
+                return;
+              check(account, serial);
+              record.values.forEach((row, i) =>
+                row.forEach((value, j) => {
+                  const { field, id } = current.rows[i][j];
+                  const key = id ? E.addedField(id, field) : field.id;
+                  if (value === (id ? '' : field.value)) delete changes.values[key];
+                  else changes.values[key] = value;
+                })
+              );
+              markChanged();
+              show('Content block applied using the destination formatting.');
+            }
+          }
         } else if (op === 'image') {
           show('Fitting the picture into the original frame…');
           const slot = selectedPicture;
@@ -692,7 +823,14 @@
           '[data-fds="open-saved"],[data-fds="delete-saved"]'
         ))
           control.disabled = !savedKey;
+      } else if (el.id === 'fdsBlock') {
+        blockKey = el.value;
+        for (const control of host().querySelectorAll(
+          '[data-fds=apply-block],[data-fds=delete-block]'
+        ))
+          control.disabled = !blockKey;
       } else if (el.id === 'fdsTarget' || el.id === 'fdsRow') {
+        blockKey = '';
         if (el.id === 'fdsTarget') {
           target = el.value;
           rowKey = '';
@@ -710,6 +848,10 @@
         return;
       }
       if (!template) return;
+      if (['save-block', 'apply-block', 'delete-block'].includes(op)) {
+        void perform(op, doc.getElementById('fdsBlockName')?.value || '');
+        return;
+      }
       if (op === 'clear-content') {
         if (!canPreview()) return;
         clearPicker?.open(

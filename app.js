@@ -8247,7 +8247,7 @@ function openScheduleCopy() {
     'Copy schedule day',
     `<form id="scheduleCopyForm" data-access-feature="schedule">
       <div class="schedule-copy-dates">${field('sourceDate', 'Copy from', 'date', true, date)}${field('targetDate', 'Copy to', 'date', true, date < '9999-12-31' ? shiftDate(date, 1) : '')}</div>
-      <fieldset class="schedule-copy-bookings"><legend>Bookings to copy</legend><div data-copy-bookings></div></fieldset>
+      <div data-copy-dates></div><button type="button" data-action="schedule-copy-add-date">Add destination date</button><fieldset class="schedule-copy-bookings"><legend>Bookings by destination</legend><div data-copy-bookings></div></fieldset>
       <div class="modal-actions"><button type="button" data-action="cancel">Cancel</button><button type="submit" class="primary" disabled>Copy bookings</button></div>
     </form>`
   );
@@ -8319,34 +8319,59 @@ function updateScheduleCopyCount(form) {
   button.disabled = !count;
   button.textContent = count ? `Copy ${count} booking${count === 1 ? '' : 's'}` : 'Copy bookings';
 }
-function refreshScheduleCopy(form, selected) {
+function scheduleCopyTargets(form) {
+  return Array.from(form.querySelectorAll('[name="targetDate"]'), input => input.value);
+}
+function refreshScheduleCopy(form) {
   const draft = scheduleCopyDrafts.get(form);
   const source = form.elements.sourceDate.value;
-  const target = form.elements.targetDate.value;
-  let message = '';
-  if (!source || !target || !validDate(source) || !validDate(target))
-    message = 'Choose a valid source and destination date.';
-  else if (source === target) message = 'Choose a different destination date.';
-  const options = message ? [] : scheduleCopyOptions(source, target);
-  if (!message && !options.length) message = 'There are no bookings on the source date.';
+  const targets = scheduleCopyTargets(form);
   if (draft.source !== source) draft.excluded = new Set();
-  if (selected)
-    for (const { entry, issue } of options)
-      if (!issue && !selected.has(entry.time)) draft.excluded.add(entry.time);
-  Object.assign(draft, {
-    source,
-    target,
-    snapshots: new Map(options.map(o => [o.entry.time, o.snapshot])),
-  });
+  if (draft.targets && !draft.targets.includes(',') && targets.length > 1) {
+    const date = targets[0];
+    draft.excluded = new Set([...draft.excluded].map(time => date + '/' + time));
+  } else if (draft.targets?.includes(',') && targets.length === 1) {
+    draft.excluded = new Set(
+      [...draft.excluded].filter(key => key.startsWith(targets[0] + '/')).map(key => key.slice(11))
+    );
+  }
+  const valid =
+    source &&
+    validDate(source) &&
+    targets.every(date => date && validDate(date) && date !== source);
+  const unique = new Set(targets);
+  const groups =
+    valid && unique.size === targets.length
+      ? targets.map(date => [date, scheduleCopyOptions(source, date)])
+      : [];
+  Object.assign(draft, { source, targets: targets.join(','), snapshots: new Map() });
   const host = form.querySelector('[data-copy-bookings]');
-  host.innerHTML = message
-    ? `<p class="hint" role="status">${esc(message)}</p>`
-    : `<p class="hint">Selected bookings will keep their original times.${options.some(o => window.WorkHubLeave.isLeave(o.entry.slot.kind)) ? ' Copied leave starts as Planned.' : ''}${options.some(o => o.entry.slot.travel) ? ' Scheduled mileage counts on the new date.' : ''}</p>${options
+  host.innerHTML = !groups.length
+    ? '<p class="hint" role="status">Choose a valid source and a different destination for each date.</p>'
+    : '<p class="hint">Bookings retain their times.' +
+      (groups.some(([, options]) =>
+        options.some(o => window.WorkHubLeave.isLeave(o.entry.slot.kind))
+      )
+        ? ' Copied leave starts as Planned.'
+        : '') +
+      (groups.some(([, options]) => options.some(o => o.entry.slot.travel))
+        ? ' Scheduled mileage counts on the new date.'
+        : '') +
+      '</p>' +
+      groups
         .map(
-          ({ entry, title, issue }) =>
-            `<label class="schedule-copy-row"><input type="checkbox" name="booking" value="${esc(entry.time)}"${issue ? ' disabled' : draft.excluded.has(entry.time) ? '' : ' checked'}><span><strong>${esc(entry.time)}–${esc(entry.endTime)}</strong> ${esc(title)}${issue ? `<small>${esc(issue)}</small>` : ''}</span></label>`
+          ([date, options]) =>
+            `<fieldset><legend>${esc(dateLabel(date))}</legend>${
+              options
+                .map(({ entry, title, issue, snapshot }) => {
+                  const key = date + '/' + entry.time;
+                  draft.snapshots.set(key, JSON.stringify([snapshot, issue]));
+                  return `<label class="schedule-copy-row"><input type="checkbox" name="booking" value="${esc(entry.time)}" data-copy-key="${esc(key)}"${issue ? ' disabled' : draft.excluded.has(targets.length === 1 ? entry.time : key) ? '' : ' checked'}><span><strong>${esc(entry.time)}–${esc(entry.endTime)}</strong> ${esc(title)}${issue ? `<small>${esc(issue)}</small>` : ''}</span></label>`;
+                })
+                .join('') || '<p>No bookings on the source date.</p>'
+            }</fieldset>`
         )
-        .join('')}`;
+        .join('');
   updateScheduleCopyCount(form);
 }
 
@@ -8429,15 +8454,14 @@ function saveScheduleCopy(form) {
   if (access && !access.can('schedule', 'create'))
     throw Error('Schedule creation permission is required.');
   const source = form.elements.sourceDate.value;
-  const target = form.elements.targetDate.value;
+  const targets = scheduleCopyTargets(form);
   if (
     !source ||
-    !target ||
     !validDate(source) ||
-    !validDate(target) ||
-    source === target ||
+    targets.some(date => !date || !validDate(date) || date === source) ||
+    new Set(targets).size !== targets.length ||
     draft.source !== source ||
-    draft.target !== target
+    draft.targets !== targets.join(',')
   ) {
     refreshScheduleCopy(form);
     throw Error('Review the source and destination dates.');
@@ -8445,28 +8469,42 @@ function saveScheduleCopy(form) {
   const selected = new Set(
     Array.from(
       form.querySelectorAll('[name="booking"]:checked:not(:disabled)'),
-      input => input.value
+      input => input.dataset.copyKey
     )
   );
   if (!selected.size) throw Error('Select at least one available booking.');
-  const options = scheduleCopyOptions(source, target).filter(o => selected.has(o.entry.time));
+  const options = targets
+    .flatMap(date =>
+      scheduleCopyOptions(source, date).map(o => ({
+        ...o,
+        date,
+        key: date + '/' + o.entry.time,
+      }))
+    )
+    .filter(o => selected.has(o.key));
   if (
     options.length !== selected.size ||
-    options.some(o => o.issue || draft.snapshots.get(o.entry.time) !== o.snapshot)
+    options.some(
+      o => o.issue || draft.snapshots.get(o.key) !== JSON.stringify([o.snapshot, o.issue])
+    )
   ) {
-    refreshScheduleCopy(form, selected);
+    refreshScheduleCopy(form);
     throw Error('The schedule changed. Review the bookings before copying.');
   }
   const ok = mutate(d => {
-    for (const option of options) appendScheduleCopy(d, option, target);
+    for (const option of options) appendScheduleCopy(d, option, option.date);
     if (options.some(o => window.WorkHubLeave.isLeave(o.entry.slot.kind)))
       window.WorkHubLeaveBalancesEngine.assertWithinBalance(state, d, today());
   });
-  scheduleDay = target;
-  month = target.slice(0, 7);
+  if (!ok) return;
+  scheduleDay = options[0].date;
+  month = scheduleDay.slice(0, 7);
   closeModal();
   render();
-  if (ok) tell(`Copied ${options.length} booking${options.length === 1 ? '' : 's'} to ${target}.`);
+  const days = new Set(options.map(o => o.date)).size;
+  tell(
+    `Copied ${options.length} booking${options.length === 1 ? '' : 's'} to ${days} date${days === 1 ? '' : 's'}.`
+  );
 }
 
 function scheduleTimeStatus(slot, d = state, date = null, time = null) {
@@ -8903,6 +8941,22 @@ workhubAction = async function (button) {
     editProject(button.dataset.id);
     return true;
   }
+  if (action === 'schedule-copy-add-date' || action === 'schedule-copy-remove-date') {
+    const form = $('scheduleCopyForm');
+    if (!form || !scheduleCopyDrafts.has(form)) return true;
+    if (action === 'schedule-copy-add-date') {
+      if (scheduleCopyTargets(form).length >= 31) throw Error('Choose up to 31 dates per copy.');
+      const row = document.createElement('div');
+      row.className = 'schedule-copy-dates';
+      row.innerHTML = `<label>Copy to <input name="targetDate" type="date" required></label><button type="button" data-action="schedule-copy-remove-date">Remove date</button>`;
+      form.querySelector('[data-copy-dates]').append(row);
+      row.querySelector('input').focus();
+    } else {
+      button.closest('.schedule-copy-dates')?.remove();
+    }
+    refreshScheduleCopy(form);
+    return true;
+  }
   if (action === 'schedule-copy-day') {
     openScheduleCopy();
     return true;
@@ -8971,8 +9025,10 @@ workhubChange = function (element) {
   if (element.form?.id === 'scheduleCopyForm') {
     if (element.name === 'booking') {
       const excluded = scheduleCopyDrafts.get(element.form).excluded;
-      if (element.checked) excluded.delete(element.value);
-      else excluded.add(element.value);
+      const key =
+        scheduleCopyTargets(element.form).length === 1 ? element.value : element.dataset.copyKey;
+      if (element.checked) excluded.delete(key);
+      else excluded.add(key);
       updateScheduleCopyCount(element.form);
     } else refreshScheduleCopy(element.form);
     return true;

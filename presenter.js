@@ -1062,6 +1062,10 @@
       if (document.hidden) clearLaser();
     });
     return {
+      remotePointer(pointer) {
+        preview?.pointer(pointer);
+        send('workhub-audience-pointer', { pointer });
+      },
       open,
       close,
       sync,
