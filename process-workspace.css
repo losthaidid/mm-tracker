@@ -193,14 +193,27 @@
   scrollbar-width: thin;
 }
 #rehearsalRoot .ph-lane-legend li {
-  display: flex;
   flex: none;
+}
+#rehearsalRoot .ph-lane-jump {
+  display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 28px;
+  margin: 0;
   padding: 3px 8px;
   border: 1px solid var(--ph-line);
   border-radius: 99px;
-  background: color-mix(in srgb, var(--ph-lane-color) 9%, var(--ph-surface));
+  background: color-mix(in srgb, var(--ph-lane-color, var(--ph-signal)) 9%, var(--ph-surface));
+  color: var(--ph-ink);
+  font: inherit;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#rehearsalRoot .ph-lane-jump:is(:hover, :focus-visible) {
+  border-color: var(--ph-lane-color, var(--ph-signal));
+  background: color-mix(in srgb, var(--ph-lane-color, var(--ph-signal)) 18%, var(--ph-surface));
 }
 #rehearsalRoot .ph-lane-swatch {
   display: inline-block;
@@ -210,8 +223,10 @@
   border-radius: 3px;
   background: var(--ph-lane-color);
 }
-#rehearsalRoot .whx-lane h3 .ph-lane-swatch {
-  margin-inline-end: 6px;
+#rehearsalRoot .whx-lane h3 .ph-lane-jump {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
 }
 #rehearsalRoot .rehearsal-viewport {
   height: clamp(620px, 76dvh, 1200px);

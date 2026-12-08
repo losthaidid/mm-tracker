@@ -4697,6 +4697,45 @@ test('holiday calendar saves, marks Schedule, recalculates leave and persists th
  api.hub.leaveBalances.holidays('2026');f=document.getElementById('leaveHolidayForm');document.querySelector('[data-leave-balance="holiday-remove"]').click();api.hub.leaveBalances.saveHolidays(f);await settle();assert.equal(window.WorkHubLeaveBalancesEngine.balance(api.state(),'2026','annual-leave').remaining,1);
 });
 
+test('Malaysia public holidays appear in the Schedule month, agenda and week and preserve workplace dates', async t => {
+  const { api, document, window, db } = await app(t);
+  const state = api.state();
+  api.mutate(data => data.workhub.publicHolidays.push({ id: '2026-12-25', name: 'Christmas Day' }));
+  await settle();
+  const writes = db.calls.length;
+  const calendar = window.WorkHubMalaysiaHolidays;
+  assert.equal(calendar.forDate('2027-10-28', 'SWK').length, 0);
+  assert.match(calendar.forDate('2027-03-10')[0].note, /confirmation/);
+  assert.match(calendar.forDate('2026-06-04', 'SWK')[0].name, /replacement/);
+  assert.equal(calendar.forDate('2026-06-04', 'SGR').length, 0);
+  api.setMonth('2026-12');
+  api.showTab('schedule');
+  const select = () => document.getElementById('scheduleHolidayRegion');
+  const holiday = date => '.schedule-holiday[data-holiday-date="' + date + '"]';
+  assert.equal(select().value, 'MY');
+  assert.equal(document.querySelector('.workhub-month-grid ' + holiday('2026-12-11')), null);
+  assert.equal(document.querySelectorAll('.workhub-month-grid ' + holiday('2026-12-25')).length, 1);
+  function region(value) {
+    select().value = value;
+    select().dispatchEvent(new window.Event('change', { bubbles: true }));
+  }
+  region('SGR');
+  assert.match(document.querySelector('.workhub-month-grid ' + holiday('2026-12-11')).textContent, /Selangor/);
+  await api.workhubAction(document.querySelector('[data-action="schedule-day"][data-date="2026-12-11"]'));
+  assert.match(document.querySelector('.workhub-agenda ' + holiday('2026-12-11')).textContent, /Selangor/);
+  await api.workhubAction(document.querySelector('[data-action="schedule-layout"][data-layout="grid"]'));
+  assert.match(document.querySelector('.precision-grid thead ' + holiday('2026-12-11')).textContent, /Selangor/);
+  assert.equal(select().value, 'SGR');
+  region('off');
+  assert.equal(document.querySelector('.precision-grid ' + holiday('2026-12-11')), null);
+  await api.workhubAction(document.querySelector('[data-action="schedule-layout"][data-layout="calendar"]'));
+  assert.ok(document.querySelector('.workhub-month-grid .leave-holiday-badge' + holiday('2026-12-25')));
+  assert.equal(window.localStorage.getItem('workhub.malaysia-holidays.v1:' + api.cloud.user.id), 'off');
+  assert.deepEqual(copy(api.state().schedule), copy(state.schedule));
+  assert.equal(api.state().workhub.publicHolidays.length, 1);
+  assert.equal(db.calls.length, writes);
+});
+
 test('holiday calendar rejects changed years, concurrent edits and stale account forms without writes',async t=>{
  const {api,document,db}=await app(t);api.hub.leaveBalances.holidays('2026');const f=document.getElementById('leaveHolidayForm');document.getElementById('leaveHolidayYear').value='2027';let writes=db.calls.length;assert.throws(()=>api.hub.leaveBalances.saveHolidays(f),/Open year/);assert.equal(db.calls.length,writes);document.getElementById('leaveHolidayYear').value='2026';api.mutate(d=>d.workhub.publicHolidays.push({id:'2026-10-26',name:'Changed elsewhere'}));await settle();writes=db.calls.length;assert.throws(()=>api.hub.leaveBalances.saveHolidays(f),/changed while/);assert.equal(db.calls.length,writes);
  api.cloud.user={id:'22222222-2222-4222-8222-222222222222'};api.showTab('schedule');assert.throws(()=>api.hub.leaveBalances.saveHolidays(f),/Reopen/);assert.equal(db.calls.length,writes);

@@ -7836,12 +7836,60 @@ function renderProjectCalendar() {
   return `<section class="panel"><div class="panel-top"><div><span class="eyebrow">Plans + milestone</span><h2>Timeline calendar</h2><p class="muted">Project plans and Go-Live use the same saved dates shown in Schedule.</p></div><div class="actions"><button data-action="project-month" data-direction="-1" aria-label="Previous month">Previous</button><input id="projectMonth" type="month" min="1900-01" max="9999-12" value="${projectMonth}" aria-label="Project calendar month"><button data-action="project-month" data-direction="1" aria-label="Next month">Next</button></div></div>${renderGoLiveMonthStrip(project.id)}<div class="calendar-scroll"><div class="calendar-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="calendar-weekday">${d}</div>`).join('')}${cells.join('')}</div></div><div class="box"><h3 class="section-label" style="margin-top:0">Activity timeline · ${esc(projectMonth)}</h3>${project.goLiveDate?.slice(0, 7) === projectMonth ? `<div class="go-live-timeline-row"><time>${esc(project.goLiveDate)}</time><div><strong>Go-Live · ${esc(project.name)}</strong><small>Automatically synced from the project record</small></div><button class="small" data-action="edit-project" data-id="${esc(project.id)}">Edit date</button></div>` : ''}${plans.map(planRow).join('') || (!project.goLiveDate || project.goLiveDate.slice(0, 7) !== projectMonth ? '<p class="muted">No project activities this month.</p>' : '')}</div></section>`;
 }
 
+let scheduleHolidayPreference;
+const holidayPreferenceKey = () => 'workhub.malaysia-holidays.v1:' + (cloud.user?.id || '');
+function scheduleHolidayRegion() {
+  const key = holidayPreferenceKey();
+  if (scheduleHolidayPreference?.key !== key) {
+    let region;
+    try {
+      region = localStorage.getItem(key);
+    } catch {}
+    scheduleHolidayPreference = {
+      key,
+      region: window.WorkHubMalaysiaHolidays?.validRegion(region) ? region : 'MY',
+    };
+  }
+  return scheduleHolidayPreference.region;
+}
+function scheduleHolidayControls(region) {
+  const holidays = window.WorkHubMalaysiaHolidays;
+  if (!holidays) return '';
+  const options = [
+    ['MY', 'Federal holidays'],
+    ...Object.entries(holidays.regions),
+    ['off', 'Hide Malaysia holidays'],
+  ];
+  const years = holidays.years;
+  return `<div class="schedule-holiday-settings"><label for="scheduleHolidayRegion">Malaysia public holidays</label><select id="scheduleHolidayRegion">${options.map(([value, name]) => `<option value="${value}"${value === region ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select><a href="${holidays.source}" target="_blank" rel="noopener noreferrer" title="Malaysia's official public holiday calendars">Calendar ${years[0]}–${years.at(-1)}</a></div>`;
+}
+function scheduleHolidayCalendar(region) {
+  const workplace = new Map(
+    (state.workhub?.publicHolidays || []).map(({ id, name }) => [id, name])
+  );
+  return (date, compact = false) => {
+    const name = workplace.get(date);
+    const rows = (window.WorkHubMalaysiaHolidays?.forDate(date, region) || []).filter(
+      row => row.name.toLowerCase() !== name?.trim().toLowerCase()
+    );
+    if (name) rows.unshift({ name, note: 'Workplace holiday', maintained: true });
+    return rows
+      .map(
+        ({ name, note, maintained }) =>
+          `<div class="schedule-holiday${compact ? ' compact' : ''}${maintained ? ' leave-holiday-badge' : ''}" data-holiday-date="${esc(date)}" title="${esc('Public holiday · ' + name + (note ? ' · ' + note : ''))}"><strong>${esc(name)}</strong>${!compact && note ? `<small>${esc(note)}</small>` : ''}</div>`
+      )
+      .join('');
+  };
+}
 function renderSchedule() {
+  const holidayRegion = scheduleHolidayRegion(),
+    holidayCards = scheduleHolidayCalendar(holidayRegion);
   if (scheduleLayout === 'grid')
-    return `<div class="schedule-view-switch"><button data-action="schedule-layout" data-layout="calendar">Month &amp; agenda</button><button class="active" data-action="schedule-layout" data-layout="grid">Time grid</button></div>${renderGoLiveMonthStrip()}${renderScheduleGrid()}`;
+    return `<div class="schedule-view-switch"><button data-action="schedule-layout" data-layout="calendar">Month &amp; agenda</button><button class="active" data-action="schedule-layout" data-layout="grid">Time grid</button></div>${renderGoLiveMonthStrip()}${renderScheduleGrid(holidayRegion, holidayCards)}`;
   const days = monthDates(month);
   if (!days.includes(scheduleDay)) scheduleDay = days.includes(today()) ? today() : days[0];
   const entries = scheduleEntries(scheduleDay),
+    dayHolidays = holidayCards(scheduleDay),
     dayGoLives = goLiveProjectsOn(scheduleDay),
     metrics = scheduleMonthMetrics(),
     monthGoLives = state.projects.filter(p => p.goLiveDate?.slice(0, 7) === month).length,
@@ -7850,16 +7898,17 @@ function renderSchedule() {
       month: 'long',
       year: 'numeric',
     });
-  return `<section class="panel workhub-schedule"><div class="panel-top schedule-heading"><div class="schedule-heading-copy"><span class="eyebrow">Your work, in view</span><h2>Schedule</h2><p class="muted">Bookings and project Go-Live milestones stay synchronized automatically.</p></div><div class="actions schedule-heading-controls"><div class="schedule-month-control"><label for="month">Month</label><input id="month" type="month" min="1900-01" max="9999-12" value="${esc(month)}"></div>${scheduleCopyButton()}<button class="primary" data-action="new-range">Add date / time range</button></div></div><div class="schedule-metrics"><div><span>Daily bookings</span><strong>${metrics.bookings}</strong></div><div><span>Scheduled time</span><strong>${formatDuration(metrics.minutes)}</strong></div><div><span>Actual bookings</span><strong id="scheduleReviewCount">${metrics.review}</strong></div><div><span>Weekend TOIL</span><strong>${formatDuration(metrics.toilMinutes)}</strong></div><div class="go-live-metric"><span>Go-Lives this month</span><strong>${monthGoLives}</strong></div></div><div class="schedule-navigation"><div class="actions"><button class="small" data-action="schedule-month" data-step="-1" aria-label="Previous month">‹</button><h3>${esc(label)}</h3><button class="small" data-action="schedule-month" data-step="1" aria-label="Next month">›</button></div><div class="schedule-view-switch"><button class="active" data-action="schedule-layout" data-layout="calendar">Month &amp; agenda</button><button data-action="schedule-layout" data-layout="grid">Time grid</button></div></div><div class="workhub-schedule-body"><div class="workhub-calendar"><div class="weekday-row">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span>${d}</span>`).join('')}</div><div class="workhub-month-grid">${Array.from({ length: offset }, () => '<div class="calendar-pad" aria-hidden="true"></div>').join('')}${days
+  return `<section class="panel workhub-schedule"><div class="panel-top schedule-heading"><div class="schedule-heading-copy"><span class="eyebrow">Your work, in view</span><h2>Schedule</h2><p class="muted">Bookings and project Go-Live milestones stay synchronized automatically.</p></div><div class="actions schedule-heading-controls"><div class="schedule-month-control"><label for="month">Month</label><input id="month" type="month" min="1900-01" max="9999-12" value="${esc(month)}"></div>${scheduleCopyButton()}<button class="primary" data-action="new-range">Add date / time range</button></div></div>${scheduleHolidayControls(holidayRegion)}<div class="schedule-metrics"><div><span>Daily bookings</span><strong>${metrics.bookings}</strong></div><div><span>Scheduled time</span><strong>${formatDuration(metrics.minutes)}</strong></div><div><span>Actual bookings</span><strong id="scheduleReviewCount">${metrics.review}</strong></div><div><span>Weekend TOIL</span><strong>${formatDuration(metrics.toilMinutes)}</strong></div><div class="go-live-metric"><span>Go-Lives this month</span><strong>${monthGoLives}</strong></div></div><div class="schedule-navigation"><div class="actions"><button class="small" data-action="schedule-month" data-step="-1" aria-label="Previous month">‹</button><h3>${esc(label)}</h3><button class="small" data-action="schedule-month" data-step="1" aria-label="Next month">›</button></div><div class="schedule-view-switch"><button class="active" data-action="schedule-layout" data-layout="calendar">Month &amp; agenda</button><button data-action="schedule-layout" data-layout="grid">Time grid</button></div></div><div class="workhub-schedule-body"><div class="workhub-calendar"><div class="weekday-row">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span>${d}</span>`).join('')}</div><div class="workhub-month-grid">${Array.from({ length: offset }, () => '<div class="calendar-pad" aria-hidden="true"></div>').join('')}${days
     .map(d => {
       const es = scheduleEntries(d),
+        holidays = holidayCards(d, true),
         goLives = goLiveProjectsOn(d),
         visible = es.slice(0, goLives.length ? 1 : 2);
-      return `<div class="workhub-day${isWeekend(d) ? ' weekend' : ''}${d === scheduleDay ? ' selected' : ''}${d === today() ? ' today' : ''}${goLives.length ? ' go-live-day' : ''}"><button class="calendar-day-select" data-action="schedule-day" data-date="${d}" aria-label="View ${d}" aria-pressed="${d === scheduleDay}"><span>${Number(d.slice(8))}</span><small>${es.length ? es.length + ' booking' + (es.length === 1 ? '' : 's') : ''}</small></button><div class="day-bookings">${goLives.map(p => goLiveScheduleCard(p, true)).join('')}${visible.map(e => scheduleEntryCard(e, true)).join('')}<div data-day-actuals="${d}">${hub?.workSchedule?.actualCards(d) || ''}</div>${es.length > visible.length ? `<button class="more-bookings" data-action="schedule-day" data-date="${d}">+${es.length - visible.length} more</button>` : ''}</div></div>`;
+      return `<div class="workhub-day${isWeekend(d) ? ' weekend' : ''}${d === scheduleDay ? ' selected' : ''}${d === today() ? ' today' : ''}${goLives.length ? ' go-live-day' : ''}"><button class="calendar-day-select" data-action="schedule-day" data-date="${d}" aria-label="View ${d}" aria-pressed="${d === scheduleDay}"><span>${Number(d.slice(8))}</span><small>${es.length ? es.length + ' booking' + (es.length === 1 ? '' : 's') : ''}</small></button><div class="day-bookings">${holidays}${goLives.map(p => goLiveScheduleCard(p, true)).join('')}${visible.map(e => scheduleEntryCard(e, true)).join('')}<div data-day-actuals="${d}">${hub?.workSchedule?.actualCards(d) || ''}</div>${es.length > visible.length ? `<button class="more-bookings" data-action="schedule-day" data-date="${d}">+${es.length - visible.length} more</button>` : ''}</div></div>`;
     })
     .join(
       ''
-    )}</div></div><aside class="workhub-agenda"><span class="eyebrow">Day agenda</span><h3>${esc(new Date(scheduleDay + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</h3><p class="muted">${entries.length} bookings · ${formatDuration(entries.reduce((n, e) => n + e.hours, 0) * 60)} scheduled</p><button class="agenda-add" data-action="schedule-add-day">+ Plan this day</button>${dayGoLives.length ? `<div class="agenda-milestones"><span class="eyebrow">Project milestones</span>${dayGoLives.map(p => goLiveScheduleCard(p)).join('')}</div>` : ''}<div class="agenda-bookings">${entries.map(e => scheduleEntryCard(e)).join('')}<div data-day-actuals="${scheduleDay}">${hub?.workSchedule?.actualCards(scheduleDay) || ''}</div>${!entries.length && !hub?.workSchedule?.actualCards(scheduleDay) && !dayGoLives.length ? '<div class="agenda-empty"><strong>A little breathing room</strong><p>No activities planned for this day.</p></div>' : ''}</div></aside></div><div class="schedule-status-legend"><span class="status-planned">Planned</span><span class="status-active">Active</span><span class="status-paused">Paused</span><span class="status-actual">Actual</span><span class="status-partial">Partial</span><span class="status-changed">Changed</span><span class="legend-toil">TOIL</span><span class="legend-go-live">Go-Live milestone</span></div><div class="footerline">01:00–24:00 · Go-Live milestones come directly from each project record and do not reserve working hours.</div></section>`;
+    )}</div></div><aside class="workhub-agenda"><span class="eyebrow">Day agenda</span><h3>${esc(new Date(scheduleDay + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</h3><p class="muted">${entries.length} bookings · ${formatDuration(entries.reduce((n, e) => n + e.hours, 0) * 60)} scheduled</p><button class="agenda-add" data-action="schedule-add-day">+ Plan this day</button>${dayHolidays ? `<div class="agenda-holidays"><span class="eyebrow">Public holidays</span>${dayHolidays}</div>` : ''}${dayGoLives.length ? `<div class="agenda-milestones"><span class="eyebrow">Project milestones</span>${dayGoLives.map(p => goLiveScheduleCard(p)).join('')}</div>` : ''}<div class="agenda-bookings">${entries.map(e => scheduleEntryCard(e)).join('')}<div data-day-actuals="${scheduleDay}">${hub?.workSchedule?.actualCards(scheduleDay) || ''}</div>${!entries.length && !hub?.workSchedule?.actualCards(scheduleDay) && !dayGoLives.length && !dayHolidays ? '<div class="agenda-empty"><strong>A little breathing room</strong><p>No activities planned for this day.</p></div>' : ''}</div></aside></div><div class="schedule-status-legend"><span class="status-planned">Planned</span><span class="status-active">Active</span><span class="status-paused">Paused</span><span class="status-actual">Actual</span><span class="status-partial">Partial</span><span class="status-changed">Changed</span><span class="legend-toil">TOIL</span><span class="legend-go-live">Go-Live milestone</span></div><div class="footerline">01:00–24:00 · Go-Live milestones come directly from each project record and do not reserve working hours.</div></section>`;
 }
 
 function editProject(id, returnTo = '') {
@@ -8797,7 +8846,7 @@ const scheduleRenderV10 = renderSchedule;
 renderSchedule = function () {
   return `<div class="workspace-v10 schedule-workspace">${scheduleRenderV10().replace('Bookings and project Go-Live milestones stay synchronized automatically.', 'Plan your time. Open any activity to review or edit its details.').replace('01:00–24:00 ·', '00:00–24:00 ·').replace('<div class="schedule-view-switch"><button class="active" data-action="schedule-layout"', '<button class="small" data-action="schedule-today">Today</button><div class="schedule-view-switch"><button class="active" data-action="schedule-layout"')}<p class="hint schedule-task-status-help">Daily execution is automatic and independent of task, ticket and project progress. Actual · From plan assumes you followed the booking; tracked interruptions adjust it to Partial or Changed.</p>${hub?.workSchedule?.section(scheduleDay || today()) || ''}</div>`;
 };
-function renderScheduleGrid() {
+function renderScheduleGrid(holidayRegion, holidayCards) {
   const days = monthDates(month),
     selected = days.includes(scheduleDay)
       ? scheduleDay
@@ -8807,10 +8856,10 @@ function renderScheduleGrid() {
     first = weekStart(selected),
     week = rangeDates(first, shiftDate(first, 6));
   scheduleDay = selected;
-  return `<section class="panel"><div class="panel-top"><div><span class="eyebrow">Week time grid</span><h2>${esc(first)} → ${esc(week.at(-1))}</h2><p class="muted">Exact times appear on every activity. Select one to view its details.</p></div><div class="actions"><button data-action="schedule-week" data-step="-7">Previous week</button><button data-action="schedule-today">Today</button><button data-action="schedule-week" data-step="7">Next week</button>${scheduleCopyButton()}<button class="primary" data-action="schedule-add-day">+ Plan activity</button></div></div><div class="scroll precision-grid"><table><thead><tr><th>Hour</th>${week
+  return `<section class="panel"><div class="panel-top"><div><span class="eyebrow">Week time grid</span><h2>${esc(first)} → ${esc(week.at(-1))}</h2><p class="muted">Exact times appear on every activity. Select one to view its details.</p></div><div class="actions"><button data-action="schedule-week" data-step="-7">Previous week</button><button data-action="schedule-today">Today</button><button data-action="schedule-week" data-step="7">Next week</button>${scheduleCopyButton()}<button class="primary" data-action="schedule-add-day">+ Plan activity</button></div></div>${scheduleHolidayControls(holidayRegion)}<div class="scroll precision-grid"><table><thead><tr><th>Hour</th>${week
     .map(
       date =>
-        `<th>${esc(new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }))}${goLiveProjectsOn(
+        `<th>${esc(new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }))}${holidayCards(date, true)}${goLiveProjectsOn(
           date
         )
           .map(project => goLiveScheduleCard(project, true))
@@ -8907,6 +8956,18 @@ workhubAction = async function (button) {
 };
 const workhubChangeV10Base = workhubChange;
 workhubChange = function (element) {
+  if (element.id === 'scheduleHolidayRegion' && tab === 'schedule') {
+    const region = element.value;
+    if (!window.WorkHubMalaysiaHolidays?.validRegion(region)) return true;
+    const key = holidayPreferenceKey();
+    scheduleHolidayPreference = { key, region };
+    try {
+      localStorage.setItem(key, region);
+    } catch {}
+    render();
+    $(element.id)?.focus({ preventScroll: true });
+    return true;
+  }
   if (element.form?.id === 'scheduleCopyForm') {
     if (element.name === 'booking') {
       const excluded = scheduleCopyDrafts.get(element.form).excluded;

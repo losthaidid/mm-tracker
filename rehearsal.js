@@ -1014,16 +1014,29 @@
       }
       return colors;
     }
-    function laneLegend(colors) {
+    function laneButton(name, step, color) {
+      return `<button type="button" class="ph-lane-jump" data-rehearsal="lane-focus" data-id="${esc(step.id)}" title="${esc(step.title)}" aria-label="Show first step for ${esc(name)}">${color ? '<i class="ph-lane-swatch" aria-hidden="true"></i>' : ''}${esc(name)}</button>`;
+    }
+    function laneLegend(colors, lanes) {
       return colors.size
-        ? `<div class="ph-lane-legend"><strong>Swimlanes</strong><ul aria-label="Swimlane colors" role="list" tabindex="0">${[...colors].map(([name, color]) => `<li style="--ph-lane-color:${color}"><i class="ph-lane-swatch" aria-hidden="true"></i>${esc(name)}</li>`).join('')}</ul></div>`
+        ? `<div class="ph-lane-legend"><strong>Swimlanes</strong><ul aria-label="Jump to a swimlane" role="list">${[...colors].map(([name, color]) => `<li style="--ph-lane-color:${color}">${laneButton(name, lanes.get(name)[0].step, color)}</li>`).join('')}</ul></div>`
         : '';
     }
-    function swimlanes(p, colors) {
+    function laneFlow(p) {
       const byId = new Map(p.steps.map(step => [step.id, step]));
       const lanes = new Map();
+      const reachable = new Set([p.startId]);
+      for (const id of reachable) {
+        const step = byId.get(id);
+        if (step) for (const next of E.connections(step)) reachable.add(next);
+      }
       const order = [
-        ...new Set([p.startId, ...(route?.entries || []).map(entry => entry.id), ...byId.keys()]),
+        ...new Set([
+          p.startId,
+          ...(route?.entries || []).map(entry => entry.id),
+          ...reachable,
+          ...byId.keys(),
+        ]),
       ].filter(id => byId.has(id));
       order.forEach((id, index) => {
         const step = byId.get(id);
@@ -1031,14 +1044,17 @@
         if (!lanes.has(name)) lanes.set(name, []);
         lanes.get(name).push({ step, column: index + 1 });
       });
+      return { byId, lanes, count: order.length };
+    }
+    function swimlanes(p, colors, { byId, lanes, count }) {
       return `<details class="ph-context-panel whx-lanes" data-ph-panel="swimlanes">
-        <summary>Swimlane view</summary><div class="whx-lane-board" tabindex="0" aria-label="Process swimlanes" style="--whx-columns:${order.length}">
+        <summary>Swimlane view</summary><div class="whx-lane-board" tabindex="0" aria-label="Process swimlanes" style="--whx-columns:${count}">
         ${[...lanes]
           .map(
             ([
               name,
               entries,
-            ]) => `<section class="whx-lane"><h3>${colors.has(name) ? `<i class="ph-lane-swatch" aria-hidden="true" style="--ph-lane-color:${colors.get(name)}"></i>` : ''}${esc(name)}</h3><ol aria-label="${esc(name)} steps">
+            ]) => `<section class="whx-lane"><h3 style="--ph-lane-color:${colors.get(name) || 'currentColor'}">${laneButton(name, entries[0].step, colors.get(name))}</h3><ol aria-label="${esc(name)} steps">
         ${entries
           .map(({ step, column }) => {
             const handoffs = E.connections(step)
@@ -1063,8 +1079,8 @@
           )
           .join('')}</div></details>`;
     }
-    function workspaceHTML(p, isSaved, isPresent, colors) {
-      return `<div class="ph-canvas-layout"><div class="rehearsal-layout"><section class="rehearsal-stage">${canvasToolbar(p, isSaved, isPresent)}${laneLegend(colors)}<div class="ph-canvas-shell"><div class="ph-canvas-coordinate" aria-hidden="true"><span>WORKSPACE / ${esc(p.revision || 'LIVE')}</span><span>SHIFT + DRAG TO BOX SELECT · 0 TO FIT</span></div>${graph(p, colors)}${!isPresent ? palette() + linkTools(p) : ''}<aside class="ph-inspector-drawer"${panelOpen ? '' : ' hidden'} aria-label="Step details"><header><div><span>INSPECTOR</span><strong>Step details</strong></div>${button('close-details', '✕', 'aria-label="Close step details"')}</header><div id="rehearsalInspector" class="rehearsal-inspector"></div></aside>${playbackDock()}<div class="ph-canvas-corner" aria-hidden="true">${p.steps.length} NODES <span>·</span> ${p.steps.reduce((n, step) => n + E.connections(step).length, 0)} CONNECTIONS</div></div><details class="ph-values-panel" data-ph-panel="values"><summary>Sample values <span>Inspect the running data</span></summary><div class="rehearsal-values"><div class="rehearsal-values-title"><strong>Sample values</strong><span>Changes follow your definitions</span></div><div id="rehearsalValues"></div></div></details></section></div></div>`;
+    function workspaceHTML(p, isSaved, isPresent, colors, lanes) {
+      return `<div class="ph-canvas-layout"><div class="rehearsal-layout"><section class="rehearsal-stage">${canvasToolbar(p, isSaved, isPresent)}${laneLegend(colors, lanes)}<div class="ph-canvas-shell"><div class="ph-canvas-coordinate" aria-hidden="true"><span>WORKSPACE / ${esc(p.revision || 'LIVE')}</span><span>SHIFT + DRAG TO BOX SELECT · 0 TO FIT</span></div>${graph(p, colors)}${!isPresent ? palette() + linkTools(p) : ''}<aside class="ph-inspector-drawer"${panelOpen ? '' : ' hidden'} aria-label="Step details"><header><div><span>INSPECTOR</span><strong>Step details</strong></div>${button('close-details', '✕', 'aria-label="Close step details"')}</header><div id="rehearsalInspector" class="rehearsal-inspector"></div></aside>${playbackDock()}<div class="ph-canvas-corner" aria-hidden="true">${p.steps.length} NODES <span>·</span> ${p.steps.reduce((n, step) => n + E.connections(step).length, 0)} CONNECTIONS</div></div><details class="ph-values-panel" data-ph-panel="values"><summary>Sample values <span>Inspect the running data</span></summary><div class="rehearsal-values"><div class="rehearsal-values-title"><strong>Sample values</strong><span>Changes follow your definitions</span></div><div id="rehearsalValues"></div></div></details></section></div></div>`;
     }
     function render() {
       rememberView();
@@ -1097,6 +1113,7 @@
       if (!route) rebuild();
       const rows = library().filter(x => x.archived === archived),
         colors = laneColors(p),
+        laneLayout = laneFlow(p),
         isPresent = mode === 'present',
         isSaved = p.id !== '__demo__';
       const actions = isPresent
@@ -1110,7 +1127,7 @@
             (isSaved
               ? button('edit-process', 'Edit process') + button('duplicate', 'Duplicate')
               : button('keep', 'Save this example'));
-      return `<section id="rehearsalRoot" class="hub rehearsal-workspace process-hub-workspace" data-owner="${esc(owner)}" data-process="${esc(p.id)}" data-theme="${prefs().theme}" data-effects="${prefs().effects}" data-mode="${mode}" data-draft="${!!draft}"><header class="rehearsal-hero"><div><span class="hub-kicker">${draft ? 'CREATE · CONNECT · EXPLAIN' : 'PROCESS / CANVAS WORKSPACE'}</span><h2>${draft ? 'Process canvas' : 'Process Hub'}<span class="ph-title-mark" aria-hidden="true">↗</span></h2><p>${draft ? 'Arrange the flow and maintain every detail in one space. Save when you are ready.' : 'From your own reference to a clear walkthrough. Watch each handoff come to life.'}</p></div><div class="actions">${actions}${mode !== 'normal' ? button('normal', '↙ Normal view') : button('fullscreen', '⛶ Full screen')}${!draft ? (!isPresent ? button('present', '▷ Present') : '') + button('presenter', '▣ Presenter controls') : ''}</div></header><div class="rehearsal-selection"><label>Saved process<select id="rehearsalProcess"${draft ? ' disabled' : ''}>${draft && !rows.some(x => x.id === p.id) ? `<option value="${esc(p.id)}" selected>Unsaved · ${esc(p.name)}</option>` : ''}${rows.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__demo__"${p.id === '__demo__' ? ' selected' : ''}>Sample · Procure to pay</option></select></label><label>Scenario<select id="rehearsalScenario">${p.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === scenarioId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>${isSaved && !isPresent ? button('scenario', 'Edit scenario') + button('scenario-add', '＋ Scenario') : ''}<label>View<select id="processHubView"><option value="normal"${mode === 'normal' ? ' selected' : ''}>Normal</option><option value="full"${mode === 'full' ? ' selected' : ''}>Full screen</option><option value="present"${isPresent ? ' selected' : ''}>Presentation</option></select></label><span class="rehearsal-local-label">${draft ? 'Draft · saved only when you choose Save process' : `${p.steps.length} steps · ${p.scenarios.length} scenarios · ${p.revision ? esc(p.revision) + ' · ' : ''}Looping playback`}</span>${screens ? `<details class="ph-display-panel" data-ph-panel="display"><summary>▣ Presentation display</summary><div>${screens.markup('processPresentationScreen', 'data-rehearsal="screens"')}</div></details>` : ''}</div>${draft ? processFields(p) : `<details class="ph-context-panel" data-ph-panel="context"><summary>Process brief &amp; library actions</summary><div class="ph-library-bar"><div><strong>${esc(p.objective || p.notes || 'Build a process, then explore it at your own pace.')}</strong>${p.processOwner ? `<span>Owner · ${esc(p.processOwner)}</span>` : ''}</div><div class="actions">${!isPresent ? button('archive-view', archived ? 'Show active' : 'Archived processes') : ''}${isSaved && !isPresent ? button('archive', p.archived ? 'Restore process' : 'Archive') + button('export', '↓ Export process') : ''}${isSaved && !isPresent ? button('settings', 'Process information') : ''}</div></div></details>`}${!isPresent ? swimlanes(p, colors) : ''}${workspaceHTML(p, isSaved, isPresent, colors)}<details class="ph-scene-panel" data-ph-panel="scene"><summary>Scene &amp; animation settings</summary><div class="rehearsal-options"><label>Scenery<select id="rehearsalTheme">${[
+      return `<section id="rehearsalRoot" class="hub rehearsal-workspace process-hub-workspace" data-owner="${esc(owner)}" data-process="${esc(p.id)}" data-theme="${prefs().theme}" data-effects="${prefs().effects}" data-mode="${mode}" data-draft="${!!draft}"><header class="rehearsal-hero"><div><span class="hub-kicker">${draft ? 'CREATE · CONNECT · EXPLAIN' : 'PROCESS / CANVAS WORKSPACE'}</span><h2>${draft ? 'Process canvas' : 'Process Hub'}<span class="ph-title-mark" aria-hidden="true">↗</span></h2><p>${draft ? 'Arrange the flow and maintain every detail in one space. Save when you are ready.' : 'From your own reference to a clear walkthrough. Watch each handoff come to life.'}</p></div><div class="actions">${actions}${mode !== 'normal' ? button('normal', '↙ Normal view') : button('fullscreen', '⛶ Full screen')}${!draft ? (!isPresent ? button('present', '▷ Present') : '') + button('presenter', '▣ Presenter controls') : ''}</div></header><div class="rehearsal-selection"><label>Saved process<select id="rehearsalProcess"${draft ? ' disabled' : ''}>${draft && !rows.some(x => x.id === p.id) ? `<option value="${esc(p.id)}" selected>Unsaved · ${esc(p.name)}</option>` : ''}${rows.map(x => `<option value="${esc(x.id)}"${x.id === p.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="__demo__"${p.id === '__demo__' ? ' selected' : ''}>Sample · Procure to pay</option></select></label><label>Scenario<select id="rehearsalScenario">${p.scenarios.map(s => `<option value="${esc(s.id)}"${s.id === scenarioId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>${isSaved && !isPresent ? button('scenario', 'Edit scenario') + button('scenario-add', '＋ Scenario') : ''}<label>View<select id="processHubView"><option value="normal"${mode === 'normal' ? ' selected' : ''}>Normal</option><option value="full"${mode === 'full' ? ' selected' : ''}>Full screen</option><option value="present"${isPresent ? ' selected' : ''}>Presentation</option></select></label><span class="rehearsal-local-label">${draft ? 'Draft · saved only when you choose Save process' : `${p.steps.length} steps · ${p.scenarios.length} scenarios · ${p.revision ? esc(p.revision) + ' · ' : ''}Looping playback`}</span>${screens ? `<details class="ph-display-panel" data-ph-panel="display"><summary>▣ Presentation display</summary><div>${screens.markup('processPresentationScreen', 'data-rehearsal="screens"')}</div></details>` : ''}</div>${draft ? processFields(p) : `<details class="ph-context-panel" data-ph-panel="context"><summary>Process brief &amp; library actions</summary><div class="ph-library-bar"><div><strong>${esc(p.objective || p.notes || 'Build a process, then explore it at your own pace.')}</strong>${p.processOwner ? `<span>Owner · ${esc(p.processOwner)}</span>` : ''}</div><div class="actions">${!isPresent ? button('archive-view', archived ? 'Show active' : 'Archived processes') : ''}${isSaved && !isPresent ? button('archive', p.archived ? 'Restore process' : 'Archive') + button('export', '↓ Export process') : ''}${isSaved && !isPresent ? button('settings', 'Process information') : ''}</div></div></details>`}${!isPresent ? swimlanes(p, colors, laneLayout) : ''}${workspaceHTML(p, isSaved, isPresent, colors, laneLayout.lanes)}<details class="ph-scene-panel" data-ph-panel="scene"><summary>Scene &amp; animation settings</summary><div class="rehearsal-options"><label>Scenery<select id="rehearsalTheme">${[
         ['desk', 'Cosy desk'],
         ['blueprint', 'Blueprint'],
         ['control', 'Control room'],
@@ -1551,7 +1568,7 @@
       paint(false);
       cue();
     }
-    function inspect(id) {
+    function inspect(id, openDetails = true) {
       reverse = null;
       const p = model();
       selected = id;
@@ -1559,7 +1576,7 @@
       linkSelection.clear();
       activeLink = null;
       renderLinkHandles();
-      panelOpen = true;
+      panelOpen = openDetails;
       followCamera = false;
       syncPanels();
       paintSelection();
@@ -1567,22 +1584,20 @@
       paintKey = '';
       paint();
     }
-    function camera(step) {
+    function centerStep(step, behavior) {
       const view = $('rehearsalViewport');
-      if (
-        !view ||
-        !followCamera ||
-        pan ||
-        motionOff() ||
-        prefs().effects === 'quiet' ||
-        typeof view.scrollTo !== 'function'
-      )
-        return;
-      view.scrollTo({
-        left: Math.max(0, step.x * zoom - view.clientWidth / 2 + 105 * zoom),
-        top: Math.max(0, step.y * zoom - view.clientHeight / 2 + 50 * zoom),
-        behavior: 'smooth',
-      });
+      if (!view) return;
+      const left = Math.max(0, (step.x + 105) * zoom - view.clientWidth / 2),
+        top = Math.max(0, (step.y + 50) * zoom - view.clientHeight / 2);
+      if (view.scrollTo) view.scrollTo({ left, top, behavior });
+      else {
+        view.scrollLeft = left;
+        view.scrollTop = top;
+      }
+    }
+    function camera(step) {
+      if (followCamera && !pan && !motionOff() && prefs().effects !== 'quiet')
+        centerStep(step, 'smooth');
     }
     function paint(playSound = true) {
       const rootEl = $('rehearsalRoot');
@@ -2626,6 +2641,22 @@
           target.tabIndex = -1;
           target.focus({ preventScroll: true });
         }
+        return;
+      }
+      if (action === 'lane-focus') {
+        const step = p.steps.find(row => row.id === id);
+        if (!step) return;
+        if (editing) {
+          a.tell('Save or cancel the open step details before jumping to a swimlane.');
+          return;
+        }
+        inspect(step.id, false);
+        centerStep(step, 'instant');
+        const card = [...$('rehearsalBoard').querySelectorAll('[data-node]')].find(
+          node => node.dataset.node === step.id
+        );
+        card?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        card?.querySelector('.rehearsal-node-main')?.focus({ preventScroll: true });
         return;
       }
       if (action === 'inspect') {

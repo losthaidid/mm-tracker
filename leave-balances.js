@@ -91,7 +91,7 @@
       holidayDraft = { owner: a.owner(), year, snapshot: JSON.stringify(holidayYear(year)) };
       a.openModal(
         'Public holiday calendar',
-        `<form id="leaveHolidayForm" data-year="${year}"><div class="leave-allowance-intro"><h3>Your workplace holidays · ${year}</h3><p>Maintain the dates observed by your workplace, including substitute holidays. These dates are not fetched automatically.</p><div class="leave-year-picker"><label for="leaveHolidayYear">Calendar year</label><input id="leaveHolidayYear" type="number" min="1900" max="9999" value="${year}"><button type="button" data-leave-balance="holiday-year">Open year</button></div><p class="hint">Save before opening another year. Annual Leave excludes these dates by default. Other leave types follow their Exclude public holidays setting in yearly allowances.</p></div><div id="leaveHolidayRows">${holidayYear(
+        `<form id="leaveHolidayForm" data-year="${year}"><div class="leave-allowance-intro"><h3>Your workplace holidays · ${year}</h3><p>Choose the public holidays your workplace observes for leave calculations, including substitute dates.</p><div class="leave-year-picker"><label for="leaveHolidayYear">Calendar year</label><input id="leaveHolidayYear" type="number" min="1900" max="9999" value="${year}"><button type="button" data-leave-balance="holiday-year">Open year</button></div><p class="hint">Save before opening another year. Annual Leave excludes these dates by default. Other leave types follow their Exclude public holidays setting in yearly allowances.</p></div><div id="leaveHolidayRows">${holidayYear(
           year
         )
           .sort((a, b) => a.id.localeCompare(b.id))
@@ -416,20 +416,6 @@
       if ($('leaveTypeSettingsButton')) $('leaveTypeSettingsButton').hidden = !a.ready();
       if (tab !== 'schedule' || !a.ready()) return;
       const schedule = document.querySelector('#view .schedule-workspace');
-      if (schedule)
-        for (const h of holidayYear(a.month().slice(0, 4))) {
-          if (!h.id.startsWith(a.month())) continue;
-          const day = schedule
-            .querySelector('[data-action="schedule-day"][data-date="' + h.id + '"]')
-            ?.closest('.workhub-day');
-          if (day && !day.querySelector('.leave-holiday-badge')) {
-            const badge = document.createElement('span');
-            badge.className = 'leave-holiday-badge';
-            badge.textContent = h.name;
-            badge.title = 'Public holiday · ' + h.name;
-            day.querySelector('.day-bookings')?.prepend(badge);
-          }
-        }
       if (schedule && !$('leaveScheduleBalances')) {
         const section = document.createElement('section'),
           year = a.month().slice(0, 4);
