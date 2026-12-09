@@ -7625,3 +7625,54 @@ test('Schedule copies one source day to several dates and skips conflicts per da
   assert.deepEqual(copy(api.state().schedule.filter(slot => slot.text === 'Source work').map(slot => slot.date)),
     ['2026-10-21', '2026-10-23', '2026-10-24']);
 });
+
+test('Start work saves actual intervals automatically and supports lunch and switching from Pause', async t => {
+  const { api, document, window } = await app(t);
+  const clock = executionClock(window, '2026-10-28T09:00:00+08:00');
+  const task = addMainTask(api, document, 'Review the design');
+  const start = document.querySelector('#hubToolbar [data-quick-work]');
+  assert.match(start.textContent, /Start work/);
+  await api.hub.handle(start);
+  const form = document.getElementById('hubTimerStart');
+  assert.deepEqual(Array.from(form.elements.kind.options).map(option => option.value).filter(Boolean).sort(),
+    ['custom', 'project', 'task', 'ticket']);
+  form.elements.kind.value = 'task';
+  form.elements.kind.dispatchEvent(new window.Event('change', { bubbles: true }));
+  form.elements.linkId.value = task;
+  api.hub.submit(form);
+  const first = api.hub.timer().id;
+  clock('2026-10-28T10:00:00+08:00');
+  await hubAction(api, 'timer-pause');
+  let pause = document.getElementById('batchTimerPause');
+  fill(pause, { reason: 'lunch', notes: 'Out for lunch' });
+  api.hub.batchA.submit(pause);
+  assert.equal(api.hub.timer().runningSince, null);
+  clock('2026-10-28T11:00:00+08:00');
+  await hubAction(api, 'timer-resume');
+  clock('2026-10-28T11:30:00+08:00');
+  await hubAction(api, 'timer-pause');
+  pause = document.getElementById('batchTimerPause');
+  fill(pause, { reason: 'switch', notes: 'Incoming issue' });
+  api.hub.batchA.submit(pause);
+  const next = document.getElementById('hubTimerStart');
+  assert.equal(next.dataset.expectedTimer, first);
+  assert.equal(next.elements.actualStart.value, '');
+  assert.equal(api.state().workhub.sessions.length, 0);
+  clock('2026-10-28T11:35:00+08:00');
+  fill(next, { kind: 'custom', title: 'Investigate issue' });
+  api.hub.submit(next);
+  assert.notEqual(api.hub.timer().id, first);
+  assert.equal(api.hub.timer().started, new window.Date().toISOString());
+  assert.equal(api.state().workhub.sessions[0].seconds, 5400);
+  assert.equal(api.state().workhub.sessions[0].pauseReason, 'switch');
+  assert.equal(api.state().workhub.sessions[0].linkId, task);
+  clock('2026-10-28T11:45:00+08:00');
+  await hubAction(api, 'timer-stop');
+  await settle();
+  assert.equal(api.hub.timer(), null);
+  const rows = window.WorkHubScheduleEngine.day(api.state(), '2026-10-28');
+  assert.deepEqual(Array.from(rows, row => [row.title, row.minutes]), [
+    ['Review the design', 90], ['Investigate issue', 10],
+  ]);
+  assert.ok(rows.every(row => row.scheduled && row.status === 'Actual'));
+});

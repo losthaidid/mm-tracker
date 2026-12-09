@@ -56,8 +56,8 @@
           at.className = 'wide';
           at.innerHTML = input(
             'actualStart',
-            'Switch at · adjust if you switched earlier',
-            localStamp(Date.now()),
+            'Switch at · leave blank to start now',
+            seed.startOnConfirm ? '' : localStamp(Date.now()),
             'datetime-local'
           );
           form.querySelector('.form-grid').append(at);
@@ -109,7 +109,7 @@
       const history = (d.workhub.daySchedule?.changes || []).flatMap(c =>
         c.entries.filter(e => e.date === date).map(e => ({ ...e, status: c.status }))
       );
-      return `<section class="panel box day-execution" data-day-execution="${esc(date)}"><div class="flex-title"><div><span class="eyebrow">PLAN &amp; ACTUAL</span><h3>Actual work · ${esc(date)}</h3><p class="muted">${duration(minutes)} tracked · original bookings stay in the calendar above.</p></div><div class="actions">${button('switch', a.timer() ? '⇄ Switch work' : '▶ Start / switch work')}${button('earlier', 'I switched earlier')}</div></div><p class="hint">Badges change automatically. Without tracked changes, the plan is assumed followed. “Actual · From plan” is separate from tracked time.</p><div class="day-actual-list">${rows.map(workRow).join('') || '<p class="muted">No tracked work for this day. Use Start / switch work when your day changes.</p>'}</div>${history.length ? `<details class="day-plan-history"><summary>Moved / cancelled plans · ${history.length}</summary>${history.map(e => `<div class="day-history-row"><span>${esc(e.time)}–${esc(e.endTime)} · ${esc(e.title)}</span><span class="day-status">${e.status}</span></div>`).join('')}</details>` : ''}</section>`;
+      return `<section class="panel box day-execution" data-day-execution="${esc(date)}"><div class="flex-title"><div><span class="eyebrow">PLAN &amp; ACTUAL</span><h3>Actual work · ${esc(date)}</h3><p class="muted">${duration(minutes)} tracked · original bookings stay in the calendar above.</p></div><div class="actions">${button('switch', a.timer() ? '⇄ Switch work' : '▶ Start work')}${button('earlier', 'I switched earlier')}</div></div><p class="hint">Badges change automatically. Without tracked changes, the plan is assumed followed. “Actual · From plan” is separate from tracked time.</p><div class="day-actual-list">${rows.map(workRow).join('') || '<p class="muted">No tracked work for this day. Use Start work when your day changes.</p>'}</div>${history.length ? `<details class="day-plan-history"><summary>Moved / cancelled plans · ${history.length}</summary>${history.map(e => `<div class="day-history-row"><span>${esc(e.time)}–${esc(e.endTime)} · ${esc(e.title)}</span><span class="day-status">${e.status}</span></div>`).join('')}</details>` : ''}</section>`;
     }
     function details(slot) {
       if (!['custom', 'task', 'ticket', 'project'].includes(slot.kind)) return '';
@@ -145,9 +145,10 @@
     function actualDetails(id) {
       const s = E.sessions(a.state(), a.timer()).find(s => s.id === id);
       if (!s) throw Error('This work session is no longer available.');
+      const reason = root.WorkHubBatchEngine?.PAUSES[s.pauseReason];
       a.openModal(
         'Actual work session',
-        `<h3>${esc(s.title)}</h3><p>${esc([s.unlistedName, s.companyHint, s.reference, s.itemTitle, s.subItemTitle].filter(Boolean).join(' · '))}</p><span class="day-status">${s.running ? 'Active' : a.timer()?.id === s.id ? 'Paused' : 'Actual'}</span><p class="hint">Tracked time. The original plan and related record progress are kept separately.</p><dl class="booking-facts">${s.intervals.map(p => `<div><dt>${esc(E.localDate(Date.parse(p.start)))}</dt><dd>${esc(E.time(Date.parse(p.start)))}–${esc(E.time(Date.parse(p.end)))} · ${duration((Date.parse(p.end) - Date.parse(p.start)) / 60000)}</dd></div>`).join('')}</dl><p class="prewrap">${esc(s.notes || '')}</p><div class="modal-actions">${button('close', 'Close')}${a.sessionSplitButton?.(s.id) || ''}${s.unlisted && !s.linkId && getSession(a.state(), s.id) ? button('link', 'Link / maintain', `data-id="${esc(s.id)}"`) : ''}</div>`
+        `<h3>${esc(s.title)}</h3><p>${esc([s.unlistedName, s.companyHint, s.reference, s.itemTitle, s.subItemTitle].filter(Boolean).join(' · '))}</p><span class="day-status">${s.running ? 'Active' : a.timer()?.id === s.id ? 'Paused' : 'Actual'}</span><p class="hint">Tracked time. The original plan and related record progress are kept separately.</p><dl class="booking-facts">${s.intervals.map(p => `<div><dt>${esc(E.localDate(Date.parse(p.start)))}</dt><dd>${esc(E.time(Date.parse(p.start)))}–${esc(E.time(Date.parse(p.end)))} · ${duration((Date.parse(p.end) - Date.parse(p.start)) / 60000)}</dd></div>`).join('')}</dl><p class="prewrap">${esc(s.notes || '')}</p>${reason ? `<p><strong>Last pause</strong> · ${esc(reason)}${s.pauseNotes ? ` · ${esc(s.pauseNotes)}` : ''}</p>` : ''}<div class="modal-actions">${button('close', 'Close')}${a.sessionSplitButton?.(s.id) || ''}${s.unlisted && !s.linkId && getSession(a.state(), s.id) ? button('link', 'Link / maintain', `data-id="${esc(s.id)}"`) : ''}</div>`
       );
     }
     function openEarlier() {
@@ -269,7 +270,11 @@
         guard();
         const action = b.dataset.workSchedule;
         if (action === 'close') a.closeModal();
-        if (action === 'switch') a.timerEditor('custom', '', '', '', '', true);
+        if (action === 'switch')
+          a.timerEditor('custom', '', '', '', '', !!a.timer(), {
+            quickWork: true,
+            startOnConfirm: true,
+          });
         if (action === 'earlier') openEarlier();
         if (action === 'project') a.timerEditor('project', b.dataset.id, '', '', '', true);
         if (action === 'booking') {

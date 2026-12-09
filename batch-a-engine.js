@@ -16,6 +16,8 @@
     event: 'External event',
   };
   const PAUSES = {
+    switch: 'Switch to another activity',
+    lunch: 'Lunch break',
     approval: 'Waiting for approval',
     information: 'Missing information',
     blocker: 'Blocked',

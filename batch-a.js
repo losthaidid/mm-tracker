@@ -923,11 +923,11 @@
       if (!t) return;
       a.pauseTimer();
       form(
-        'Leave yourself a little context',
+        'Why are you pausing?',
         'batchTimerPause',
         '<div class="batch-callout batch-wide"><span class="batch-eyebrow">STOPWATCH PAUSED</span><h3 class="hub-sensitive">' +
           esc(t.title) +
-          '</h3><p>Pause time is excluded. Your reason and next step will be waiting on My day.</p></div>' +
+          '</h3><p>Choose Switch to another activity to save this work when you start the next one. For lunch or a break, use Resume when you return. Paused time is excluded.</p></div>' +
           select(
             'reason',
             'Why are you pausing?',
@@ -937,8 +937,18 @@
           ) +
           area('notes', 'A little more context', t.pauseNotes) +
           area('nextStep', 'Where should you pick up?', t.nextStep),
-        'data-timer="' + esc(t.id) + '"'
+        'data-timer="' + esc(t.id) + '" data-owner="' + esc(a.owner()) + '"'
       );
+      const pause = document.getElementById('batchTimerPause');
+      if (pause) {
+        const select = pause.elements.reason,
+          submit = pause.querySelector('[type=submit]');
+        const update = () => {
+          submit.textContent = select.value === 'switch' ? 'Choose next activity' : 'Save pause';
+        };
+        select.addEventListener('change', update);
+        update();
+      }
     }
     function wrapTimerPrompt() {
       ready();
@@ -1422,6 +1432,9 @@
         if (!t || t.id !== formEl.dataset.timer)
           throw Error('This stopwatch changed. Reopen its controls.');
         if (formEl.id === 'batchTimerPause') {
+          if (!formEl.isConnected || formEl.dataset.owner !== a.owner() || t.runningSince)
+            throw Error('Reopen Pause for the current stopwatch.');
+          a.checkTimerOwner();
           const reason = get('reason');
           if (!Object.hasOwn(E.PAUSES, reason)) throw Error('Choose a pause reason.');
           t.pauseReason = reason;
@@ -1440,9 +1453,13 @@
             )
           )
             return;
+          if (reason === 'switch') {
+            a.openTimerSwitch();
+            return;
+          }
           a.closeModal();
           a.render();
-          a.tell('Paused. Your next step is kept on My day.');
+          a.tell('Paused. Resume when you’re ready.');
           return;
         }
         t.completedWork = get('completedWork');
