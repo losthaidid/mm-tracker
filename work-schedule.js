@@ -24,6 +24,81 @@
     const getSession = (d, id) =>
       d.workhub.sessions.find(s => s.id === id) ||
       d.workhub.daySchedule?.retained.find(s => s.id === id);
+    function canDeleteActual(id, legacy = false) {
+      return (
+        !!id &&
+        a.timer()?.id !== id &&
+        a.can('schedule', 'delete') &&
+        a.can('studio.sessions', 'view') &&
+        (!a.state().workhub.sessions.some(s => s.id === id) ||
+          a.can('studio.sessions', 'delete')) &&
+        (!legacy || a.can('schedule', 'edit'))
+      );
+    }
+    function deleteButton(id, legacy = false) {
+      return canDeleteActual(id, legacy)
+        ? button(
+            'delete-actual',
+            'Delete record',
+            `class="danger small" data-access-feature="schedule" data-id="${esc(id)}"`
+          )
+        : '';
+    }
+    async function deleteActual(id) {
+      guard();
+      const account = owner(),
+        generation = a.cloud().generation;
+      const snapshot = d => ({
+        session: d.workhub.sessions.find(s => s.id === id),
+        retained: d.workhub.daySchedule?.retained.find(s => s.id === id),
+        slots: d.schedule.filter(slot => slot.sessionId === id),
+        plans: d.projectPlans.filter(plan => plan.sessionId === id),
+      });
+      const before = snapshot(a.state());
+      if (!before.session && !before.retained && !before.slots.length && !before.plans.length)
+        throw Error('This saved work record is no longer available.');
+      const expected = JSON.stringify(before);
+      const legacy = before.slots.length > 0;
+      if (!canDeleteActual(id, legacy))
+        throw Error('You do not have access to delete this record.');
+      const title =
+        (before.session || before.retained || before.plans[0])?.title ||
+        (before.slots[0] ? E.title(a.state(), before.slots[0]) : 'this work record');
+      if (
+        !(await root.WorkHubDialogs.confirm(
+          `Delete “${title}” and its recorded time on every date it appears?`,
+          { title: 'Delete saved work', accessFeature: 'schedule', accessAction: 'delete' }
+        ))
+      )
+        return;
+      guard();
+      if (
+        owner() !== account ||
+        a.cloud().generation !== generation ||
+        !canDeleteActual(id, legacy)
+      )
+        throw Error('Reopen the work record in the correct account before deleting it.');
+      if (
+        a.mutate(d => {
+          if (JSON.stringify(snapshot(d)) !== expected)
+            throw Error('This work record changed. Review it before deleting.');
+          d.workhub.sessions = d.workhub.sessions.filter(s => s.id !== id);
+          if (d.workhub.daySchedule)
+            d.workhub.daySchedule.retained = d.workhub.daySchedule.retained.filter(
+              s => s.id !== id
+            );
+          if (legacy) d.schedule = d.schedule.filter(slot => slot.sessionId !== id);
+          if (before.plans.length)
+            d.projectPlans = d.projectPlans.filter(plan => plan.sessionId !== id);
+        })
+      ) {
+        if (pendingLink?.id === id) pendingLink = null;
+        a.clearSessionUndo?.(id);
+        a.closeModal();
+        a.refreshSchedule?.();
+        a.tell('Saved work deleted from Schedule.');
+      }
+    }
     function guard(form = null) {
       if (
         !a.cloud().ready ||
@@ -93,14 +168,21 @@
       submit.textContent = form.dataset.switch === 'true' ? 'Switch work' : 'Start work';
       if (form.elements.title && seed.title) form.elements.title.value = seed.title.slice(0, 500);
     }
-    function workRow(s) {
+    function workRow(s, inSchedule = false) {
       const state = a.state(),
         project = state.projects.find(p => p.id === s.projectId),
         ticket = state.tickets.find(t => t.id === s.linkId && s.kind === 'ticket');
       const company =
         state.projectCompanies?.find(c => c.id === s.companyId)?.name || s.companyHint;
       const unlinked = s.unlisted && !s.linkId;
-      return `<article class="day-actual-row" data-actual-id="${esc(s.id)}"><div><strong>${esc(s.title)}</strong><small>${esc(s.date || E.localDate(Date.parse(s.start)))} · ${esc(s.time || E.time(Date.parse(s.start)))}–${esc(s.endTime || E.time(Date.parse(s.end)))} · ${duration(s.minutes ?? s.seconds / 60)}</small><small>${esc([project?.name || ticket?.ticket || s.unlistedName || s.kind, company, s.reference, [s.itemTitle, s.subItemTitle].filter(Boolean).join(' → ')].filter(Boolean).join(' · '))}</small></div><div class="day-actual-actions"><span class="day-status status-${(s.status || 'Actual').toLowerCase()}">${esc(s.status || 'Actual')}</span>${unlinked ? '<small>Unlisted · saved</small>' + button('link', 'Link / maintain', `data-id="${esc(s.id)}"`) : s.unlisted ? '<small>Captured unlisted · linked</small>' : ''}</div></article>`;
+      return `<article class="day-actual-row" data-actual-id="${esc(s.id)}"><div><strong>${esc(s.title)}</strong><small>${esc(s.date || E.localDate(Date.parse(s.start)))} · ${esc(s.time || E.time(Date.parse(s.start)))}–${esc(s.endTime || E.time(Date.parse(s.end)))} · ${duration(s.minutes ?? s.seconds / 60)}</small><small>${esc([project?.name || ticket?.ticket || s.unlistedName || s.kind, company, s.reference, [s.itemTitle, s.subItemTitle].filter(Boolean).join(' → ')].filter(Boolean).join(' · '))}</small></div><div class="day-actual-actions"><span class="day-status status-${(s.status || 'Actual').toLowerCase()}">${esc(s.status || 'Actual')}</span>${unlinked ? '<small>Unlisted · saved</small>' + button('link', 'Link / maintain', `data-id="${esc(s.id)}"`) : s.unlisted ? '<small>Captured unlisted · linked</small>' : ''}${
+        inSchedule
+          ? deleteButton(
+              s.id,
+              state.schedule.some(slot => slot.sessionId === s.id)
+            )
+          : ''
+      }</div></article>`;
     }
     function section(date = a.today()) {
       const d = a.state(),
@@ -109,12 +191,12 @@
       const history = (d.workhub.daySchedule?.changes || []).flatMap(c =>
         c.entries.filter(e => e.date === date).map(e => ({ ...e, status: c.status }))
       );
-      return `<section class="panel box day-execution" data-day-execution="${esc(date)}"><div class="flex-title"><div><span class="eyebrow">PLAN &amp; ACTUAL</span><h3>Actual work · ${esc(date)}</h3><p class="muted">${duration(minutes)} tracked · original bookings stay in the calendar above.</p></div><div class="actions">${button('switch', a.timer() ? '⇄ Switch work' : '▶ Start work')}${button('earlier', 'I switched earlier')}</div></div><p class="hint">Badges change automatically. Without tracked changes, the plan is assumed followed. “Actual · From plan” is separate from tracked time.</p><div class="day-actual-list">${rows.map(workRow).join('') || '<p class="muted">No tracked work for this day. Use Start work when your day changes.</p>'}</div>${history.length ? `<details class="day-plan-history"><summary>Moved / cancelled plans · ${history.length}</summary>${history.map(e => `<div class="day-history-row"><span>${esc(e.time)}–${esc(e.endTime)} · ${esc(e.title)}</span><span class="day-status">${e.status}</span></div>`).join('')}</details>` : ''}</section>`;
+      return `<section class="panel box day-execution" data-day-execution="${esc(date)}"><div class="flex-title"><div><span class="eyebrow">PLAN &amp; ACTUAL</span><h3>Actual work · ${esc(date)}</h3><p class="muted">${duration(minutes)} tracked · original bookings stay in the calendar above.</p></div><div class="actions">${button('switch', a.timer() ? '⇄ Switch work' : '▶ Start work')}${button('earlier', 'I switched earlier')}</div></div><p class="hint">Badges change automatically. Without tracked changes, the plan is assumed followed. “Actual · From plan” is separate from tracked time.</p><div class="day-actual-list">${rows.map(s => workRow(s, true)).join('') || '<p class="muted">No tracked work for this day. Use Start work when your day changes.</p>'}</div>${history.length ? `<details class="day-plan-history"><summary>Moved / cancelled plans · ${history.length}</summary>${history.map(e => `<div class="day-history-row"><span>${esc(e.time)}–${esc(e.endTime)} · ${esc(e.title)}</span><span class="day-status">${e.status}</span></div>`).join('')}</details>` : ''}</section>`;
     }
     function details(slot) {
       if (!['custom', 'task', 'ticket', 'project'].includes(slot.kind)) return '';
       const info = E.describe(a.state(), slot, Date.now(), a.timer());
-      return `<section class="day-booking-execution"><h3>Daily execution</h3><p><strong>${esc(info.status)}</strong> · ${esc(info.source)}</p>${!slot.sessionId ? `<p>${duration(info.plannedMinutes)} planned · ${duration(info.displacedMinutes)} interrupted · ${duration(info.trackedMinutes)} tracked on this activity.</p><p class="hint">${info.displacedMinutes ? 'Other work is recorded separately below Schedule. Remaining plan-following time: ' + duration(Math.max(0, info.plannedMinutes - info.displacedMinutes)) + '.' : 'The outcome of this booking is independent of its task, ticket or project status.'}</p>${button('booking', 'Start / switch to this work', `data-date="${esc(slot.date)}" data-time="${esc(slot.time)}"`)}` : '<p class="hint">Recorded work stays Actual even if the related record is reopened or session history is tidied.</p>'}</section>`;
+      return `<section class="day-booking-execution"><h3>Daily execution</h3><p><strong>${esc(info.status)}</strong> · ${esc(info.source)}</p>${!slot.sessionId ? `<p>${duration(info.plannedMinutes)} planned · ${duration(info.displacedMinutes)} interrupted · ${duration(info.trackedMinutes)} tracked on this activity.</p><p class="hint">${info.displacedMinutes ? 'Other work is recorded separately below Schedule. Remaining plan-following time: ' + duration(Math.max(0, info.plannedMinutes - info.displacedMinutes)) + '.' : 'The outcome of this booking is independent of its task, ticket or project status.'}</p>${button('booking', 'Start / switch to this work', `data-date="${esc(slot.date)}" data-time="${esc(slot.time)}"`)}` : `<p class="hint">Recorded work stays Actual even if the related record is reopened or session history is tidied.</p>${deleteButton(slot.sessionId, true)}`}</section>`;
     }
     function actualCards(date, hour = null, projectId = '') {
       const d = a.state(),
@@ -148,7 +230,10 @@
       const reason = root.WorkHubBatchEngine?.PAUSES[s.pauseReason];
       a.openModal(
         'Actual work session',
-        `<h3>${esc(s.title)}</h3><p>${esc([s.unlistedName, s.companyHint, s.reference, s.itemTitle, s.subItemTitle].filter(Boolean).join(' · '))}</p><span class="day-status">${s.running ? 'Active' : a.timer()?.id === s.id ? 'Paused' : 'Actual'}</span><p class="hint">Tracked time. The original plan and related record progress are kept separately.</p><dl class="booking-facts">${s.intervals.map(p => `<div><dt>${esc(E.localDate(Date.parse(p.start)))}</dt><dd>${esc(E.time(Date.parse(p.start)))}–${esc(E.time(Date.parse(p.end)))} · ${duration((Date.parse(p.end) - Date.parse(p.start)) / 60000)}</dd></div>`).join('')}</dl><p class="prewrap">${esc(s.notes || '')}</p>${reason ? `<p><strong>Last pause</strong> · ${esc(reason)}${s.pauseNotes ? ` · ${esc(s.pauseNotes)}` : ''}</p>` : ''}<div class="modal-actions">${button('close', 'Close')}${a.sessionSplitButton?.(s.id) || ''}${s.unlisted && !s.linkId && getSession(a.state(), s.id) ? button('link', 'Link / maintain', `data-id="${esc(s.id)}"`) : ''}</div>`
+        `<h3>${esc(s.title)}</h3><p>${esc([s.unlistedName, s.companyHint, s.reference, s.itemTitle, s.subItemTitle].filter(Boolean).join(' · '))}</p><span class="day-status">${s.running ? 'Active' : a.timer()?.id === s.id ? 'Paused' : 'Actual'}</span><p class="hint">Tracked time. The original plan and related record progress are kept separately.</p><dl class="booking-facts">${s.intervals.map(p => `<div><dt>${esc(E.localDate(Date.parse(p.start)))}</dt><dd>${esc(E.time(Date.parse(p.start)))}–${esc(E.time(Date.parse(p.end)))} · ${duration((Date.parse(p.end) - Date.parse(p.start)) / 60000)}</dd></div>`).join('')}</dl><p class="prewrap">${esc(s.notes || '')}</p>${reason ? `<p><strong>Last pause</strong> · ${esc(reason)}${s.pauseNotes ? ` · ${esc(s.pauseNotes)}` : ''}</p>` : ''}<div class="modal-actions">${button('close', 'Close')}${a.sessionSplitButton?.(s.id) || ''}${deleteButton(
+          s.id,
+          a.state().schedule.some(slot => slot.sessionId === s.id)
+        )}${s.unlisted && !s.linkId && getSession(a.state(), s.id) ? button('link', 'Link / maintain', `data-id="${esc(s.id)}"`) : ''}</div>`
       );
     }
     function openEarlier() {
@@ -258,11 +343,16 @@
         const section = document.createElement('section');
         section.id = 'dayProjectWork';
         section.className = 'panel box day-execution';
-        section.innerHTML = `<div class="flex-title"><div><span class="eyebrow">ACTUAL PROJECT WORK</span><h3>Work history · ${duration(rows.reduce((n, s) => n + s.seconds / 60, 0))}</h3></div>${button('project', '▶ Start / switch project work', `data-id="${esc(id)}"`)}</div><p class="hint">Sessions are independent of project phase and daily plans. Archived sessions remain included.</p>${rows.slice(0, 50).map(workRow).join('') || '<p class="muted">Tracked project sessions will appear here.</p>'}`;
+        section.innerHTML = `<div class="flex-title"><div><span class="eyebrow">ACTUAL PROJECT WORK</span><h3>Work history · ${duration(rows.reduce((n, s) => n + s.seconds / 60, 0))}</h3></div>${button('project', '▶ Start / switch project work', `data-id="${esc(id)}"`)}</div><p class="hint">Sessions are independent of project phase and daily plans. Archived sessions remain included.</p>${
+          rows
+            .slice(0, 50)
+            .map(s => workRow(s))
+            .join('') || '<p class="muted">Tracked project sessions will appear here.</p>'
+        }`;
         document.getElementById('view')?.append(section);
       }
     }
-    document.addEventListener('click', event => {
+    document.addEventListener('click', async event => {
       const b = event.target.closest?.('[data-work-schedule]');
       if (!b) return;
       event.preventDefault();
@@ -292,6 +382,7 @@
         }
         if (action === 'link') linkForm(b.dataset.id);
         if (action === 'actual') actualDetails(b.dataset.id);
+        if (action === 'delete-actual') await deleteActual(b.dataset.id);
         if (action === 'day') a.openWorkDay(b.dataset.date);
         if (action === 'create') {
           const s = getSession(a.state(), b.dataset.id);

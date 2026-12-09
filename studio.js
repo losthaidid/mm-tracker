@@ -2418,7 +2418,7 @@
       }
       el.dataset.minimized = String(timerMinimized);
       el.dataset.running = String(!!timerDraft.runningSince);
-      el.innerHTML = `<div class="hub-timer-head"><button type="button" class="hub-float-handle" data-hub="timer-drag" aria-label="Move timer. Drag or use arrow keys." title="Drag to move timer">${icon('drag')}</button><span class="hub-kicker">${timerMinimized ? '<span id="hubTimerClock" class="hub-timer">' + timerText() + '</span>' : timerDraft.runningSince ? 'TIME WELL SPENT' : 'TAKE YOUR TIME'}</span>${btn('timer-minimize', timerMinimized ? '↗' : '−', 'aria-label="' + (timerMinimized ? 'Expand timer' : 'Minimise timer') + '" aria-expanded="' + !timerMinimized + '"', 'small')}</div>${timerMinimized ? '' : `<div class="hub-timer-body"><strong class="hub-sensitive">${esc(timerDraft.title)}</strong>${timerDraft.itemTitle ? '<div class="hub-timer-context hub-sensitive">' + esc(timerDraft.itemTitle) + (timerDraft.subItemTitle ? ' → ' + esc(timerDraft.subItemTitle) : '') + '</div>' : ''}<p class="hub-meta">${timerDraft.runningSince ? '● Running' : 'Ⅱ Paused'} · <span class="hub-sensitive">${esc(timerDraft.unlisted ? [timerDraft.unlistedName || 'Unlisted ' + timerDraft.kind, timerDraft.companyHint].filter(Boolean).join(' · ') : projectName(timerDraft.projectId))}</span></p><span id="hubTimerClock" class="hub-timer">${timerText()}</span><div class="actions">${btn(timerDraft.runningSince ? 'timer-pause' : 'timer-resume', timerDraft.runningSince ? 'Pause' : 'Resume', '', 'small')}${btn('timer-switch', '⇄ Switch work', '', 'small')}${btn('timer-notes', 'Notes', '', 'small')}${timerDraft.quickWork && batchA ? btn('timer-wrap', 'Wrap-up', '', 'small') : ''}${btn('timer-stop', 'Stop & save', '', 'primary small')}</div></div>`}`;
+      el.innerHTML = `<div class="hub-timer-head"><button type="button" class="hub-float-handle" data-hub="timer-drag" aria-label="Move timer. Drag or use arrow keys." title="Drag to move timer">${icon('drag')}</button><span class="hub-kicker">${timerMinimized ? '<span id="hubTimerClock" class="hub-timer">' + timerText() + '</span>' : timerDraft.runningSince ? 'TIME WELL SPENT' : 'TAKE YOUR TIME'}</span>${btn('timer-minimize', timerMinimized ? '↗' : '−', 'aria-label="' + (timerMinimized ? 'Expand timer' : 'Minimise timer') + '" aria-expanded="' + !timerMinimized + '"', 'small')}</div>${timerMinimized ? '' : `<div class="hub-timer-body"><strong class="hub-sensitive">${esc(timerDraft.title)}</strong>${timerDraft.itemTitle ? '<div class="hub-timer-context hub-sensitive">' + esc(timerDraft.itemTitle) + (timerDraft.subItemTitle ? ' → ' + esc(timerDraft.subItemTitle) : '') + '</div>' : ''}<p class="hub-meta">${timerDraft.runningSince ? '● Running' : 'Ⅱ Paused'} · <span class="hub-sensitive">${esc(timerDraft.unlisted ? [timerDraft.unlistedName || 'Unlisted ' + timerDraft.kind, timerDraft.companyHint].filter(Boolean).join(' · ') : projectName(timerDraft.projectId))}</span></p><span id="hubTimerClock" class="hub-timer">${timerText()}</span><div class="actions">${btn(timerDraft.runningSince ? 'timer-pause' : 'timer-resume', timerDraft.runningSince ? 'Pause' : 'Resume', '', 'small')}${btn('timer-switch', '⇄ Switch work', '', 'small')}${btn('timer-notes', 'Notes', '', 'small')}${timerDraft.quickWork && batchA ? btn('timer-wrap', 'Wrap-up', '', 'small') : ''}${btn('timer-stop', 'Stop & save', '', 'primary small')}${btn('timer-cancel', 'Cancel timer', '', 'danger small')}</div></div>`}`;
       positionTimer();
     }
     document.addEventListener('pointerdown', event => {
@@ -2762,6 +2762,38 @@
       if (!raw || JSON.parse(raw).id !== timerDraft?.id)
         throw Error('The timer changed in another tab. Refresh before continuing.');
     }
+    async function cancelTimer() {
+      const draft = timerDraft,
+        key = timerKey(),
+        generation = a.cloud().generation;
+      if (!draft || !key || !a.cloud().ready) return;
+      checkTimerOwner();
+      const stored = localStorage.getItem(key);
+      if (
+        !(await root.WorkHubDialogs.confirm(`Discard the unsaved time for “${draft.title}”?`, {
+          title: 'Cancel work timer',
+          confirmLabel: 'Discard time',
+          cancelLabel: 'Keep timer',
+          accessFeature: 'studio.sessions',
+          accessAction: 'view',
+        }))
+      )
+        return;
+      if (
+        timerDraft !== draft ||
+        timerKey() !== key ||
+        !a.cloud().ready ||
+        a.cloud().generation !== generation ||
+        localStorage.getItem(key) !== stored
+      )
+        throw Error('The timer changed. Reopen it before cancelling.');
+      localStorage.removeItem(key);
+      timerDraft = null;
+      renderTimerBar();
+      a.refreshSchedule?.();
+      workSchedule?.refreshActuals();
+      a.tell('Timer cancelled. Unsaved time discarded.');
+    }
     function pauseTimer() {
       if (!timerDraft?.runningSince) return;
       checkTimerOwner();
@@ -2987,6 +3019,12 @@
       timer: () => timerDraft,
       timerEditor,
       sessionSplitButton: id => sessionSplit?.button(id) || '',
+      clearSessionUndo(id) {
+        if (undo?.collection === 'sessions' && undo.record.id === id) {
+          undo = null;
+          mountUndo();
+        }
+      },
     });
     function commands(query = '') {
       const s = a.state(),
@@ -3909,6 +3947,10 @@
       if (action === 'timer-wrap' || action === 'timer-stop') {
         if (batchA && (action === 'timer-wrap' || !timerDraft?.quickWork)) batchA.wrapTimerPrompt();
         else finishTimer();
+        return;
+      }
+      if (action === 'timer-cancel') {
+        await cancelTimer();
         return;
       }
       if (action === 'timer-record-only') {

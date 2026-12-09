@@ -7676,3 +7676,83 @@ test('Start work saves actual intervals automatically and supports lunch and swi
   ]);
   assert.ok(rows.every(row => row.scheduled && row.status === 'Actual'));
 });
+
+test('Work timer cancellation discards paused time and leaves saved work untouched', async t => {
+  const { api, document, window, db } = await app(t);
+  const clock = executionClock(window, '2026-10-28T09:00:00+08:00');
+  api.hub.startTimer({ kind: 'custom', title: 'Keep this work' });
+  clock('2026-10-28T09:15:00+08:00');
+  api.hub.finishTimer();
+  await settle();
+  const saved = copy(api.state().workhub.sessions), writes = db.calls.length;
+  api.hub.startTimer({ kind: 'custom', title: 'Discard this work' });
+  clock('2026-10-28T10:00:00+08:00');
+  await hubAction(api, 'timer-pause');
+  const pause = document.getElementById('batchTimerPause');
+  fill(pause, { reason: 'lunch' });
+  api.hub.batchA.submit(pause);
+  assert.equal(api.hub.timer().runningSince, null);
+  const key = 'mm-tracker.timer.v1:' + api.cloud.user.id;
+  window.confirm = () => false;
+  await hubAction(api, 'timer-cancel');
+  assert.ok(api.hub.timer());
+  assert.ok(window.localStorage.getItem(key));
+  window.confirm = () => true;
+  await hubAction(api, 'timer-cancel');
+  await settle();
+  assert.equal(api.hub.timer(), null);
+  assert.equal(window.localStorage.getItem(key), null);
+  assert.equal(document.getElementById('hubTimerBar'), null);
+  assert.deepEqual(copy(api.state().workhub.sessions), saved);
+  assert.equal(db.calls.length, writes);
+});
+
+test('Schedule deletes only the confirmed actual record, including retained history and legacy dates', async t => {
+  const { api, document, window, db } = await app(t);
+  executionClock(window, '2026-10-28T17:00:00+08:00');
+  addBooking(api, document, '09:00', '12:00', { date: '2026-10-28', text: 'Keep this plan' });
+  api.hub.workSchedule.recordEarlier({ kind: 'custom', title: 'Keep this actual',
+    start: '2026-10-28T13:00', end: '2026-10-28T14:00' });
+  api.hub.workSchedule.recordEarlier({ kind: 'custom', title: 'Remove this actual',
+    start: '2026-10-28T10:00', end: '2026-10-28T10:30' });
+  const selected = api.state().workhub.sessions.find(s => s.title === 'Remove this actual');
+  await hubAction(api, 'session-delete', { id: selected.id });
+  assert.ok(api.state().workhub.daySchedule.retained.some(s => s.id === selected.id));
+  assert.ok(document.getElementById('hubUndo'));
+  await settle();
+  api.setMonth('2026-10');
+  api.showTab('schedule');
+  await api.action(document.querySelector('[data-action="schedule-day"][data-date="2026-10-28"]'));
+  const button = () => document.querySelector(`[data-actual-id="${selected.id}"] [data-work-schedule="delete-actual"]`);
+  const writes = db.calls.length;
+  window.confirm = () => false;
+  button().click();
+  await settle();
+  assert.equal(db.calls.length, writes);
+  assert.ok(button());
+  window.confirm = () => true;
+  button().click();
+  await settle();
+  assert.equal(button(), null);
+  assert.equal(document.getElementById('hubUndo'), null);
+  assert.equal(api.state().workhub.daySchedule.retained.length, 0);
+  assert.deepEqual(copy(api.state().workhub.sessions.map(s => s.title)), ['Keep this actual']);
+  assert.equal(api.scheduleTimeStatus(api.state().schedule[0]), 'Actual');
+  assert.ok(!db.row.document.data.workhub.daySchedule.retained.length);
+
+  api.mutate(d => {
+    d.workhub.sessions.push({ id: 'legacy-work', title: 'Old saved work', kind: 'custom',
+      linkId: '', projectId: '', start: '2026-10-27T23:00:00.000+08:00',
+      end: '2026-10-28T01:00:00.000+08:00', seconds: 7200, notes: '', chargeCode: '', scheduled: true });
+    for (const [date, time, endTime] of [['2026-10-27', '23:00', '24:00'], ['2026-10-28', '00:00', '01:00']])
+      d.schedule.push({ date, time, endTime, text: 'Old saved work', kind: 'custom', activity: '',
+        location: '', linkId: '', bookingId: 'legacy-' + date, planId: '', sessionId: 'legacy-work' });
+  });
+  api.viewBooking('2026-10-28', '00:00');
+  document.querySelector('#modal [data-work-schedule="delete-actual"]').click();
+  await settle();
+  assert.ok(api.state().schedule.every(slot => !slot.sessionId));
+  assert.deepEqual(copy(api.state().workhub.sessions.map(s => s.title)), ['Keep this actual']);
+  assert.ok(api.state().schedule.every(slot => slot.text === 'Keep this plan'));
+  api.validate(api.state());
+});
