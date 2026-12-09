@@ -431,6 +431,16 @@
           allowed: () => a.can('tasks', 'create'),
           open: () => a.editRecord('tasks'),
         },
+        {
+          id: 'start-work',
+          label: 'Start work',
+          icon: 'M9 2h6m-3 0v3m5 2 2-2M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM10 10l5 3-5 3z',
+          allowed: () => a.can('studio.sessions', 'create'),
+          open: () =>
+            void handle({ dataset: { hub: 'timer-new', quickWork: 'true' } }).catch(error =>
+              a.tell(error.message, true)
+            ),
+        },
       ],
       canProcess: () => a.can('processhub', 'create'),
       openProcess(candidate) {
@@ -3875,6 +3885,7 @@
         return;
       }
       if (action === 'timer-new') {
+        const quickWork = el.dataset.quickWork === 'true';
         timerEditor(
           el.dataset.kind || 'custom',
           id || '',
@@ -3882,7 +3893,7 @@
           el.dataset.item || '',
           el.dataset.subitem || '',
           !!timerDraft,
-          { quickWork: el.dataset.quickWork === 'true' }
+          { quickWork, startOnConfirm: quickWork }
         );
         return;
       }
