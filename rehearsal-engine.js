@@ -183,6 +183,18 @@
           )
         )
           throw Error('Check the connection attachment points and route bends.');
+        if (edge.handoff !== undefined) {
+          const h = edge.handoff;
+          if (
+            !h ||
+            !['form', 'email', 'document', 'other'].includes(h.type) ||
+            !text(h.title, 200) ||
+            !h.title.trim() ||
+            !text(h.text, 2500) ||
+            !link(h.url)
+          )
+            throw Error('Check the handoff name, preview text and reference URL.');
+        }
         seen.add(key);
       }
     }

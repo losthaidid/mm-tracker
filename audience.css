@@ -542,3 +542,26 @@
   border: 0;
   box-shadow: none;
 }
+
+.av-map:has(.ph-handoff-card) {
+  position: relative;
+}
+.av-map .ph-handoff-card {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  display: grid;
+  gap: 4px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: #132c28ed;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.av-map .ph-handoff-card p {
+  margin: 0;
+  max-height: 90px;
+  overflow: auto;
+  white-space: pre-wrap;
+}

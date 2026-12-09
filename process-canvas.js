@@ -597,6 +597,7 @@
           '</select></label>' +
           anchor('start') +
           anchor('end') +
+          (root.WorkHubProcessHandoffs?.fields(edge.handoff) || '') +
           '<p>Drag either endpoint to a step edge. Drag the diamond to shape the route. Shift snaps to a 10 px grid.</p><div class="pc-editor-actions"><button type="button" data-pc="add-connection-bend">＋ Route bend</button><button type="button" data-pc="reset-connection">Reset route</button><button type="submit">Apply connection</button><button type="button" data-pc="delete-steps">Delete link</button></div><p data-pc-error role="alert"></p></form>'
       );
       editor._before = copy(p);
@@ -608,6 +609,7 @@
             next = copy(p),
             layout = copy(edge);
           layout.style = v('style');
+          root.WorkHubProcessHandoffs?.read(layout, v);
           for (const key of ['start', 'end'])
             layout[key] = { side: v(key + 'Side'), offset: Number(v(key + 'Offset')) / 100 };
           E.reconnect(next, edge.from, edge.to, v('from'), v('to'), layout);
@@ -1754,6 +1756,7 @@
               failure: to === s.failNext,
               label: E.answers(s).find(a => a.next === to)?.label || '',
               ...copy(E.connector(p, s.id, to)),
+              handoff: undefined,
             }))
           ),
         };

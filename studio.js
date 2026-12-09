@@ -1270,6 +1270,7 @@
     }
     function syncViewModes() {
       if (!a.cloud().ready) document.body.classList.remove('hub-private', 'hub-present');
+      miniTimer?.sync();
       const privacy = document.body.classList.contains('hub-private'),
         present = document.body.classList.contains('hub-present');
       const sensitive =
@@ -2402,7 +2403,28 @@
         );
       } catch {}
     }
+    const miniTimer = root.WorkHubTimerMini?.install({
+      state() {
+        if (
+          !timerDraft ||
+          !a.cloud().ready ||
+          !a.can('studio.sessions') ||
+          document.body.matches('.hub-private,.hub-present')
+        )
+          return null;
+        return {
+          owner: a.cloud().user.id + ':' + a.cloud().generation,
+          title: timerDraft.title,
+          time: timerText(),
+          running: !!timerDraft.runningSince,
+          dialog: !!document.querySelector('dialog[open]'),
+        };
+      },
+      action: hub => handle({ dataset: { hub } }),
+      tell: a.tell,
+    });
     function renderTimerBar() {
+      miniTimer?.sync();
       let el = $('hubTimerBar');
       if (!timerDraft || !a.cloud().ready) {
         el?.remove();
@@ -2418,7 +2440,7 @@
       }
       el.dataset.minimized = String(timerMinimized);
       el.dataset.running = String(!!timerDraft.runningSince);
-      el.innerHTML = `<div class="hub-timer-head"><button type="button" class="hub-float-handle" data-hub="timer-drag" aria-label="Move timer. Drag or use arrow keys." title="Drag to move timer">${icon('drag')}</button><span class="hub-kicker">${timerMinimized ? '<span id="hubTimerClock" class="hub-timer">' + timerText() + '</span>' : timerDraft.runningSince ? 'TIME WELL SPENT' : 'TAKE YOUR TIME'}</span>${btn('timer-minimize', timerMinimized ? '↗' : '−', 'aria-label="' + (timerMinimized ? 'Expand timer' : 'Minimise timer') + '" aria-expanded="' + !timerMinimized + '"', 'small')}</div>${timerMinimized ? '' : `<div class="hub-timer-body"><strong class="hub-sensitive">${esc(timerDraft.title)}</strong>${timerDraft.itemTitle ? '<div class="hub-timer-context hub-sensitive">' + esc(timerDraft.itemTitle) + (timerDraft.subItemTitle ? ' → ' + esc(timerDraft.subItemTitle) : '') + '</div>' : ''}<p class="hub-meta">${timerDraft.runningSince ? '● Running' : 'Ⅱ Paused'} · <span class="hub-sensitive">${esc(timerDraft.unlisted ? [timerDraft.unlistedName || 'Unlisted ' + timerDraft.kind, timerDraft.companyHint].filter(Boolean).join(' · ') : projectName(timerDraft.projectId))}</span></p><span id="hubTimerClock" class="hub-timer">${timerText()}</span><div class="actions">${btn(timerDraft.runningSince ? 'timer-pause' : 'timer-resume', timerDraft.runningSince ? 'Pause' : 'Resume', '', 'small')}${btn('timer-switch', '⇄ Switch work', '', 'small')}${btn('timer-notes', 'Notes', '', 'small')}${timerDraft.quickWork && batchA ? btn('timer-wrap', 'Wrap-up', '', 'small') : ''}${btn('timer-stop', 'Stop & save', '', 'primary small')}${btn('timer-cancel', 'Cancel timer', '', 'danger small')}</div></div>`}`;
+      el.innerHTML = `<div class="hub-timer-head"><button type="button" class="hub-float-handle" data-hub="timer-drag" aria-label="Move timer. Drag or use arrow keys." title="Drag to move timer">${icon('drag')}</button><span class="hub-kicker">${timerMinimized ? '<span id="hubTimerClock" class="hub-timer">' + timerText() + '</span>' : timerDraft.runningSince ? 'TIME WELL SPENT' : 'TAKE YOUR TIME'}</span>${btn('timer-minimize', timerMinimized ? '↗' : '−', 'aria-label="' + (timerMinimized ? 'Expand timer' : 'Minimise timer') + '" aria-expanded="' + !timerMinimized + '"', 'small')}</div>${timerMinimized ? '' : `<div class="hub-timer-body"><strong class="hub-sensitive">${esc(timerDraft.title)}</strong>${timerDraft.itemTitle ? '<div class="hub-timer-context hub-sensitive">' + esc(timerDraft.itemTitle) + (timerDraft.subItemTitle ? ' → ' + esc(timerDraft.subItemTitle) : '') + '</div>' : ''}<p class="hub-meta">${timerDraft.runningSince ? '● Running' : 'Ⅱ Paused'} · <span class="hub-sensitive">${esc(timerDraft.unlisted ? [timerDraft.unlistedName || 'Unlisted ' + timerDraft.kind, timerDraft.companyHint].filter(Boolean).join(' · ') : projectName(timerDraft.projectId))}</span></p><span id="hubTimerClock" class="hub-timer">${timerText()}</span><div class="actions">${btn(timerDraft.runningSince ? 'timer-pause' : 'timer-resume', timerDraft.runningSince ? 'Pause' : 'Resume', '', 'small')}${btn('timer-switch', '⇄ Switch work', '', 'small')}${btn('timer-notes', 'Notes', '', 'small')}${miniTimer ? btn('timer-mini-window', 'Mini window', '', 'small') : ''}${timerDraft.quickWork && batchA ? btn('timer-wrap', 'Wrap-up', '', 'small') : ''}${btn('timer-stop', 'Stop & save', '', 'primary small')}${btn('timer-cancel', 'Cancel timer', '', 'danger small')}</div></div>`}`;
       positionTimer();
     }
     document.addEventListener('pointerdown', event => {
@@ -3869,6 +3891,10 @@
         return;
       }
       if (action === 'timer-drag') return;
+      if (action === 'timer-mini-window') {
+        await miniTimer?.open();
+        return;
+      }
       if (action === 'timer-minimize') {
         timerMinimized = !timerMinimized;
         rememberTimerPosition();
@@ -4580,6 +4606,7 @@
       life?.tick();
       moments?.tick();
       tickCompanion();
+      miniTimer?.sync();
       if ($('hubTimerClock') && $('hubTimerClock').textContent !== timerText())
         $('hubTimerClock').textContent = timerText();
       if (focus) {

@@ -13,7 +13,7 @@ function hub(t, initial = {}, rich = false, adapter = {}) {
   window.URL.createObjectURL = () => 'blob:test-export'; window.URL.revokeObjectURL = () => {};
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
-  for (const f of ['rehearsal-engine.js', 'process-sentences-engine.js', 'process-sentences.js', 'process-hub-files.js', 'process-video-jobs.js', 'process-canvas-art.js', 'process-inspector.js', 'process-shortcuts.js', 'draw-board-engine.js', 'draw-board-process.js', 'process-screenshots.js', ...(rich?['process-canvas.js']:[]), 'audience-view.js', 'presentation-screen.js', 'presenter.js', 'rehearsal.js']) window.eval(source(f));
+  for (const f of ['rehearsal-engine.js', 'process-sentences-engine.js', 'process-sentences.js', 'process-hub-files.js', 'process-video-jobs.js', 'process-canvas-art.js', 'process-inspector.js', 'process-shortcuts.js', 'draw-board-engine.js', 'draw-board-process.js', 'process-screenshots.js', 'process-handoffs.js', ...(rich?['process-canvas.js']:[]), 'audience-view.js', 'presentation-screen.js', 'presenter.js', 'rehearsal.js']) window.eval(source(f));
   const E = window.WorkHubRehearsalEngine, F = window.WorkHubProcessFiles;
   let state = { projects: [], tickets: [], specs: [], workhub: { processes: [], notes: [], tcodes: { records: [] }, ...initial } };
   E.upgrade(state);
@@ -1064,4 +1064,33 @@ test('Process Hub validates screenshot hotspot routes and removes targets with d
   assert.deepEqual(copy(s.screen.hotspots), []);
   h.E.store(d, p);
   h.E.validate(d);
+});
+
+test('Process Hub previews the handoff for the selected route and retains it with the saved connection', async t => {
+  const h = hub(t);
+  await h.click('keep');
+  h.change(d => {
+    const p = d.workhub.rehearsal.processes[0], from = p.steps[0], to = p.steps.find(s => s.id === from.next);
+    from.owner = 'Operations';
+    to.owner = 'Finance';
+    h.E.setConnector(p, { ...h.E.connector(p, from.id, to.id), handoff: {
+      type: 'form', title: 'Review form', text: 'Request <example>', url: 'https://example.test/form',
+    } });
+    h.E.validate(d);
+  });
+  const model = h.ui.model(), entries = h.ui.plan().entries;
+  const [first] = entries;
+  assert.equal(h.window.WorkHubProcessHandoffs.active(model, entries, 0, true).receiver, 'Finance');
+  assert.equal(h.window.WorkHubProcessHandoffs.active(model, entries, 1, false).sender, 'Operations');
+  const card = h.document.getElementById('rehearsalHandoff');
+  assert.match(card.textContent, /Operations → Finance/);
+  assert.match(card.textContent, /Request <example>/);
+  assert.equal(card.querySelector('example'), null);
+  assert.equal(card.querySelector('a').href, 'https://example.test/form');
+  assert.equal(h.ui.audienceSnapshot().handoff.title, 'Review form');
+  assert.ok(h.ui.audienceSnapshot().edges.every(edge => !edge.handoff));
+  const edge = h.E.connector(model, first.id, first.nextId);
+  assert.throws(() => h.E.setConnector(model, {
+    ...edge, handoff: { ...edge.handoff, url: 'javascript:alert(0)' },
+  }), /handoff/);
 });

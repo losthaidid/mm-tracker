@@ -726,7 +726,7 @@
         .map(([v, l]) => `<option value="${v}"${edge.style === v ? ' selected' : ''}>${l}</option>`)
         .join(
           ''
-        )}</select></label><details class="ph-exact-anchors"><summary>Exact attachment positions</summary>${anchor('start', edge.start)}${anchor('end', edge.end)}</details><div class="ph-route-actions">${button('connector-bend', '＋ Route bend')}${button('connector-reset', 'Reset attachment & bends')}</div><div class="ph-inspector-footer"><button class="primary" type="submit">Apply connection</button>${button('connector-delete', linkSelection.size > 1 ? 'Delete selected links' : 'Delete link', '', 'danger small')}</div><p class="hub-meta">${linkSelection.size} link${linkSelection.size === 1 ? '' : 's'} selected · Delete selection removes links only. Undo restores them.</p></form>`;
+        )}</select></label>${root.WorkHubProcessHandoffs?.fields(edge.handoff) || ''}<details class="ph-exact-anchors"><summary>Exact attachment positions</summary>${anchor('start', edge.start)}${anchor('end', edge.end)}</details><div class="ph-route-actions">${button('connector-bend', '＋ Route bend')}${button('connector-reset', 'Reset attachment & bends')}</div><div class="ph-inspector-footer"><button class="primary" type="submit">Apply connection</button>${button('connector-delete', linkSelection.size > 1 ? 'Delete selected links' : 'Delete link', '', 'danger small')}</div><p class="hub-meta">${linkSelection.size} link${linkSelection.size === 1 ? '' : 's'} selected · Delete selection removes links only. Undo restores them.</p></form>`;
     }
     function selectConnection(from, to, add = false) {
       const p = model();
@@ -892,7 +892,7 @@
       const size = root.WorkHubProcessCanvasArt?.dimensions(p),
         width = Math.max(3200, (size?.width || 850) + 600),
         height = Math.max(2000, (size?.height || 450) + 500);
-      return `<div id="rehearsalViewport" class="rehearsal-viewport" data-select-mode="${selectionMode}" tabindex="0" aria-label="Process canvas. Choose Box select or hold Shift and drag empty space to select steps. Space and drag to pan. Press 0 to fit."><div class="rehearsal-extent" style="width:${width * zoom}px;height:${height * zoom}px"><div id="rehearsalBoard" class="rehearsal-board" data-linking="${!!linkFrom}" style="width:${width}px;height:${height}px;transform:scale(${zoom})"><svg class="rehearsal-wires" width="${width}" height="${height}" aria-hidden="true"><defs><marker id="rehearsalArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z"></path></marker></defs>${edges(p)}<path class="ph-wire-preview" hidden/><g class="pc-saved-annotations">${root.WorkHubProcessCanvasArt?.svg(p) || ''}</g></svg>${p.steps
+      return `<div id="rehearsalHandoff" class="ph-handoff-host" hidden></div><div id="rehearsalViewport" class="rehearsal-viewport" data-select-mode="${selectionMode}" tabindex="0" aria-label="Process canvas. Choose Box select or hold Shift and drag empty space to select steps. Space and drag to pan. Press 0 to fit."><div class="rehearsal-extent" style="width:${width * zoom}px;height:${height * zoom}px"><div id="rehearsalBoard" class="rehearsal-board" data-linking="${!!linkFrom}" style="width:${width}px;height:${height}px;transform:scale(${zoom})"><svg class="rehearsal-wires" width="${width}" height="${height}" aria-hidden="true"><defs><marker id="rehearsalArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z"></path></marker></defs>${edges(p)}<path class="ph-wire-preview" hidden/><g class="pc-saved-annotations">${root.WorkHubProcessCanvasArt?.svg(p) || ''}</g></svg>${p.steps
         .map(s => {
           const lane = laneName(s),
             color = colors.get(lane);
@@ -1618,6 +1618,15 @@
         centerStep(step, 'smooth');
       }
     }
+    function playbackHandoff(p, phase) {
+      return root.WorkHubProcessHandoffs?.active(
+        p,
+        route?.entries || [],
+        index,
+        phase >= 0.55 || motionOff(),
+        pendingDecision()
+      );
+    }
     function paint(playSound = true) {
       const rootEl = $('rehearsalRoot');
       if (!rootEl || !route) return;
@@ -1659,6 +1668,12 @@
       const play = $('rehearsalPlay');
       if (play) play.textContent = reverse ? 'Pause' : paused || motionOff() ? 'Play' : 'Pause';
       if (key !== paintKey) {
+        const handoff = $('rehearsalHandoff');
+        if (handoff) {
+          const transfer = playbackHandoff(p, phase);
+          handoff.innerHTML = root.WorkHubProcessHandoffs?.card(transfer) || '';
+          handoff.hidden = !transfer;
+        }
         const moved = paintKey.split('|')[0] !== String(index);
         paintKey = key;
         for (const laneStep of rootEl.querySelectorAll('[data-whx-lane-step]'))
@@ -3805,6 +3820,7 @@
             value = k => f.elements.namedItem(k).value,
             edge = E.copy(E.connector(p, f.dataset.from, f.dataset.to));
           edge.style = value('style');
+          root.WorkHubProcessHandoffs?.read(edge, value);
           for (const key of ['start', 'end'])
             edge[key] = { side: value(key + 'Side'), offset: Number(value(key + 'Offset')) / 100 };
           const from = value('from'),
@@ -3991,7 +4007,9 @@
     function audienceSnapshot() {
       const p = model(),
         entry = route?.entries[index],
-        step = p.steps.find(s => s.id === entry?.id);
+        step = p.steps.find(s => s.id === entry?.id),
+        phase = entry ? Math.min(1, elapsed / (entry.duration * 1000)) : 1,
+        handoff = playbackHandoff(p, phase);
       return {
         kind: 'process',
         title: p.name,
@@ -4006,6 +4024,7 @@
         active: entry?.id || '',
         next: entry?.nextId || '',
         outcome: entry?.outcome || 'success',
+        handoff: handoff && { ...handoff, url: undefined },
         linkEffects: linkEffects.filter(effect => effect.until > Date.now()),
         count: index + 1,
         total: route?.entries.length || 0,
@@ -4027,6 +4046,7 @@
             label: E.answers(s).find(a => a.next === next)?.label || '',
             failure: next === s.failNext,
             ...E.copy(E.connector(p, s.id, next)),
+            handoff: undefined,
           }))
         ),
         detail: step
