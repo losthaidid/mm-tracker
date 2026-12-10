@@ -249,6 +249,14 @@
   font-size: 0.82rem;
   opacity: 0.7;
 }
+.gli-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
 .gli-workspace input:not([type='checkbox']),
 .gli-workspace select,
 .gli-workspace textarea {
@@ -349,6 +357,49 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+.gli-register {
+  min-width: 0;
+}
+.gli-issue-table-scroll {
+  max-height: min(65vh, 42rem);
+  overflow: auto;
+  border: 1px solid var(--gli-border);
+  border-radius: 12px;
+}
+.gli-issue-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.85rem;
+}
+.gli-issue-table th,
+.gli-issue-table td {
+  min-width: 7rem;
+  max-width: 22rem;
+  padding: 9px 12px;
+  border-inline-end: 1px solid var(--gli-border);
+  border-bottom: 1px solid var(--gli-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.gli-issue-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--card, #fff) 88%, var(--gli-teal));
+}
+.gli-issue-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--card, #fff) 96%, var(--gli-teal));
+}
+.gli-issue-table tbody :is(.gli-table-summary, .gli-table-text) {
+  min-width: 12rem;
+  white-space: pre-wrap;
+}
+.gli-issue-table .gli-issue-actions,
+.gli-issue-table .gli-extra {
+  margin-top: 0;
 }
 .gli-issue {
   min-width: 0;
@@ -572,6 +623,9 @@
   }
   .gli-toolbar label:nth-child(2) {
     flex: 1;
+  }
+  .gli-display {
+    flex: 1 1 100%;
   }
   .gli-import-grid,
   .gli-form-grid {

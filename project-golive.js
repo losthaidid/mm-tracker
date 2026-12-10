@@ -17,6 +17,19 @@
     `<button type="button" class="gli-button ${cls}" data-gli="${action}" ${attrs}>${label}</button>`;
   const option = (value, label, selected) =>
     `<option value="${esc(value)}"${String(value) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`;
+  const issueLabels = new Map([...E.FIELDS, ['dueDate', 'Due date']]);
+  const tableFields = [
+    'reference',
+    'title',
+    'status',
+    'priority',
+    'owner',
+    'reported',
+    'dueDate',
+    'description',
+    'resolution',
+  ];
+  const displayKey = account => 'workhub.golive-issues.display:' + account;
   function install(a) {
     let owner = '',
       pid = '',
@@ -34,6 +47,7 @@
       controller = null,
       query = '',
       category = 'all',
+      display = 'cards',
       page = 0,
       notice = '',
       problem = false,
@@ -80,6 +94,13 @@
     function sync() {
       const account = a.ready() ? a.owner() || '' : '',
         nextProject = state().activeProjectId || '';
+      if (owner !== account) {
+        display = 'cards';
+        try {
+          if (account && root.localStorage.getItem(displayKey(account)) === 'table')
+            display = 'table';
+        } catch {}
+      }
       if (owner !== account || pid !== nextProject) {
         reset();
         owner = account;
@@ -216,16 +237,49 @@
       }
       return `<section class="gli-panel gli-import"><div class="gli-panel-head"><div><span class="gli-eyebrow">BRING YOUR ISSUES TOGETHER</span><h3>Import issues</h3><p>Upload an Excel or text file, or paste a list or table.</p></div>${btn('cancel-import', 'Close', '', 'gli-quiet')}</div><div class="gli-import-grid"><div class="gli-import-upload"><span class="gli-upload-symbol" aria-hidden="true">↥</span><strong>Upload a file</strong><p>Excel (.xlsx / .xls), text (.txt), CSV or TSV.</p>${btn('browse', busy ? 'Reading…' : 'Choose file', busy ? 'disabled' : '', 'gli-primary')}<input id="gliFile" type="file" accept=".xlsx,.xls,.txt,.csv,.tsv" hidden></div><div><label class="gli-field"><span>Paste a list or table</span><textarea id="gliPaste" rows="6" placeholder="One issue per line, or paste rows copied from Excel…">${esc(paste)}</textarea></label><label class="gli-field"><span>Paste format</span><select id="gliPasteMode">${option('auto', 'Automatic: tabular paste or one issue per line', pasteMode)}${option('list', 'One issue per line', pasteMode)}${option('table', 'Table with headers (tab or CSV)', pasteMode)}</select></label>${btn('preview-paste', 'Review pasted issues', busy ? 'disabled' : '', 'gli-secondary')}</div></div>${preview}</section>`;
     }
+    function issueActions(issue) {
+      const taskButton =
+        a.projectSourceTaskButton?.(pid, 'issue', issue.id, 'gli-button gli-quiet') || '';
+      const actions = can('edit')
+        ? btn('edit', 'Edit', `data-id="${esc(issue.id)}"`, 'gli-quiet') +
+          btn('delete', 'Delete', `data-id="${esc(issue.id)}"`, 'gli-quiet gli-danger')
+        : '';
+      return taskButton || actions
+        ? `<div class="gli-issue-actions">${taskButton}${actions}</div>`
+        : '';
+    }
+    function issueExtraDetails(issue) {
+      if (!issue.extras.length) return '';
+      return `<details class="gli-extra"><summary>View additional details</summary>${issue.extras.map(x => `<div><strong>${esc(x.header)}</strong><p>${esc(x.value)}</p></div>`).join('')}</details>`;
+    }
     function issueCard(issue, index) {
       const status = E.category(issue.status),
-        extra = issue.extras.length,
-        taskButton =
-          a.projectSourceTaskButton?.(pid, 'issue', issue.id, 'gli-button gli-quiet') || '',
-        actions = can('edit')
-          ? btn('edit', 'Edit', `data-id="${esc(issue.id)}"`, 'gli-quiet') +
-            btn('delete', 'Delete', `data-id="${esc(issue.id)}"`, 'gli-quiet gli-danger')
-          : '';
-      return `<article class="gli-issue" style="--gli-order:${Math.min(index, 8)}"><div class="gli-issue-top"><span class="gli-number">${esc(issue.reference || '#' + String(index + 1).padStart(2, '0'))}</span><div class="gli-tags"><span class="gli-status gli-status-${status}">${esc(issue.status || 'Status not set')}</span>${issue.priority ? `<span class="gli-priority">${esc(issue.priority)}</span>` : ''}</div></div><h3>${esc(issue.title)}</h3>${issue.description ? `<p class="gli-description">${esc(issue.description)}</p>` : ''}<div class="gli-meta"><span>◌ ${esc(issue.owner || 'Owner not set')}</span>${issue.reported ? `<span>◷ ${esc(issue.reported)}</span>` : ''}${issue.dueDate ? `<span>Due ${esc(issue.dueDate)}</span>` : ''}${extra ? `<span>＋ ${extra} additional detail${extra === 1 ? '' : 's'}</span>` : ''}</div>${issue.resolution ? `<div class="gli-resolution"><strong>Resolution / remarks</strong><p>${esc(issue.resolution)}</p></div>` : ''}${issue.extras.length ? `<details class="gli-extra"><summary>View additional details</summary>${issue.extras.map(x => `<div><strong>${esc(x.header)}</strong><p>${esc(x.value)}</p></div>`).join('')}</details>` : ''}${subItemList(issue)}${taskButton || actions ? `<div class="gli-issue-actions">${taskButton}${actions}</div>` : ''}</article>`;
+        extra = issue.extras.length;
+      return `<article class="gli-issue" style="--gli-order:${Math.min(index, 8)}"><div class="gli-issue-top"><span class="gli-number">${esc(issue.reference || '#' + String(index + 1).padStart(2, '0'))}</span><div class="gli-tags"><span class="gli-status gli-status-${status}">${esc(issue.status || 'Status not set')}</span>${issue.priority ? `<span class="gli-priority">${esc(issue.priority)}</span>` : ''}</div></div><h3>${esc(issue.title)}</h3>${issue.description ? `<p class="gli-description">${esc(issue.description)}</p>` : ''}<div class="gli-meta"><span>◌ ${esc(issue.owner || 'Owner not set')}</span>${issue.reported ? `<span>◷ ${esc(issue.reported)}</span>` : ''}${issue.dueDate ? `<span>Due ${esc(issue.dueDate)}</span>` : ''}${extra ? `<span>＋ ${extra} additional detail${extra === 1 ? '' : 's'}</span>` : ''}</div>${issue.resolution ? `<div class="gli-resolution"><strong>Resolution / remarks</strong><p>${esc(issue.resolution)}</p></div>` : ''}${issueExtraDetails(issue)}${subItemList(issue)}${issueActions(issue)}</article>`;
+    }
+    function issueTable(issues) {
+      return `<div class="gli-issue-table-scroll" role="region" aria-label="Project issues table" tabindex="0">
+        <table class="gli-issue-table" aria-label="Project issues">
+          <thead><tr>${tableFields.map(key => `<th scope="col">${esc(issueLabels.get(key))}</th>`).join('')}<th scope="col">Additional details</th><th scope="col">Sub-items</th><th scope="col">Actions</th></tr></thead>
+          <tbody>${issues
+            .map(
+              issue =>
+                `<tr>${tableFields
+                  .map(key => {
+                    const value = esc(issue[key]);
+                    if (key === 'title')
+                      return `<th scope="row" class="gli-table-summary">${value}</th>`;
+                    if (key === 'status' && value)
+                      return `<td><span class="gli-status gli-status-${E.category(issue.status)}">${value}</span></td>`;
+                    return `<td${key === 'description' || key === 'resolution' ? ' class="gli-table-text"' : ''}>${value}</td>`;
+                  })
+                  .join(
+                    ''
+                  )}<td>${issueExtraDetails(issue)}</td><td>${subItemList(issue)}</td><td>${issueActions(issue)}</td></tr>`
+            )
+            .join('')}</tbody>
+        </table>
+      </div>`;
     }
     function render(projectId) {
       sync();
@@ -235,13 +289,13 @@
         m = E.metrics(all),
         pages = Math.max(1, Math.ceil(shown.length / 20));
       page = Math.min(page, pages - 1);
-      return `<section id="gliWorkspace" class="gli-workspace" data-owner="${esc(owner)}" data-project="${esc(pid)}"><header class="gli-hero"><div><span class="gli-eyebrow">PROJECTS / GO-LIVE</span><h2>Every issue, in sight.</h2><p>A clear place to capture, follow and share the issues encountered during Go-Live.</p><div class="gli-actions">${can('edit') ? btn('new', '+ Add issue', '', 'gli-primary') + btn('open-import', '↥ Import issues', '', 'gli-light') : ''}</div></div><div class="gli-hero-mark" aria-hidden="true"><span>✓</span><i></i><b>01</b><b>02</b><b>03</b></div></header><div class="gli-stats"><div><span>ISSUES</span><strong>${m.total}</strong><small>in this project</small></div><div><span>OPEN / PENDING</span><strong>${m.open}</strong><small>needs attention</small></div><div><span>IN PROGRESS</span><strong>${m.progress}</strong><small>being worked on</small></div><div><span>RESOLVED / CLOSED</span><strong>${m.resolved}</strong><small>completed</small></div><div><span>OTHER / BLANK</span><strong>${m.other}</strong><small>other statuses</small></div></div>${notice ? `<div class="gli-notice${problem ? ' is-error' : ''}" role="status">${esc(notice)}</div>` : ''}${editorView()}${importView()}<section class="gli-panel gli-register"><div class="gli-panel-head"><div><span class="gli-eyebrow">THE ISSUE REGISTER</span><h3>Project issues</h3><p>Search or filter your list, then export the issues currently shown.</p></div><div class="gli-actions">${can('export') ? btn('export-pdf', 'PDF', busy ? 'disabled' : '', 'gli-secondary') + btn('export-jpg', 'JPG', busy ? 'disabled' : '', 'gli-secondary') + btn('export-excel', 'Excel', busy ? 'disabled' : '', 'gli-secondary') : ''}</div></div><p class="gli-hint">PDF and JPG are formatted as a report. If the JPG spans multiple pages, the download contains numbered JPG files in a ZIP.</p><div class="gli-toolbar"><label><span class="gli-sr">Search issues</span><input id="gliQuery" type="search" value="${esc(query)}" placeholder="Search issue, owner, status or details…"></label><label><span class="gli-sr">Filter by status</span><select id="gliCategory">${option('all', 'All statuses', category)}${option('open', 'Open / pending', category)}${option('progress', 'In progress', category)}${option('resolved', 'Resolved / closed', category)}${option('other', 'Other or blank', category)}</select></label><strong>${shown.length.toLocaleString()} shown</strong></div><div class="gli-issues">${
-        shown
-          .slice(page * 20, (page + 1) * 20)
-          .map((issue, i) => issueCard(issue, page * 20 + i))
-          .join('') ||
-        `<div class="gli-empty"><span aria-hidden="true">✳</span><h4>${all.length ? 'No issues match this view' : 'Your register is ready'}</h4><p>${all.length ? 'Try a different search or status.' : 'Add an issue, upload a file, or paste your list to get started.'}</p></div>`
-      }</div>${pages > 1 ? `<div class="gli-paging">${btn('previous', '← Previous', page ? '' : 'disabled', 'gli-quiet')}<span>Page ${page + 1} of ${pages}</span>${btn('next', 'Next →', page + 1 < pages ? '' : 'disabled', 'gli-quiet')}</div>` : ''}</section></section>`;
+      const pageIssues = shown.slice(page * 20, (page + 1) * 20);
+      const issueList = pageIssues.length
+        ? display === 'table'
+          ? issueTable(pageIssues)
+          : `<div class="gli-issues">${pageIssues.map((issue, i) => issueCard(issue, page * 20 + i)).join('')}</div>`
+        : `<div class="gli-issues"><div class="gli-empty"><span aria-hidden="true">✳</span><h4>${all.length ? 'No issues match this view' : 'Your register is ready'}</h4><p>${all.length ? 'Try a different search or status.' : 'Add an issue, upload a file, or paste your list to get started.'}</p></div></div>`;
+      return `<section id="gliWorkspace" class="gli-workspace" data-owner="${esc(owner)}" data-project="${esc(pid)}"><header class="gli-hero"><div><span class="gli-eyebrow">PROJECTS / GO-LIVE</span><h2>Every issue, in sight.</h2><p>A clear place to capture, follow and share the issues encountered during Go-Live.</p><div class="gli-actions">${can('edit') ? btn('new', '+ Add issue', '', 'gli-primary') + btn('open-import', '↥ Import issues', '', 'gli-light') : ''}</div></div><div class="gli-hero-mark" aria-hidden="true"><span>✓</span><i></i><b>01</b><b>02</b><b>03</b></div></header><div class="gli-stats"><div><span>ISSUES</span><strong>${m.total}</strong><small>in this project</small></div><div><span>OPEN / PENDING</span><strong>${m.open}</strong><small>needs attention</small></div><div><span>IN PROGRESS</span><strong>${m.progress}</strong><small>being worked on</small></div><div><span>RESOLVED / CLOSED</span><strong>${m.resolved}</strong><small>completed</small></div><div><span>OTHER / BLANK</span><strong>${m.other}</strong><small>other statuses</small></div></div>${notice ? `<div class="gli-notice${problem ? ' is-error' : ''}" role="status">${esc(notice)}</div>` : ''}${editorView()}${importView()}<section class="gli-panel gli-register"><div class="gli-panel-head"><div><span class="gli-eyebrow">THE ISSUE REGISTER</span><h3>Project issues</h3><p>Search or filter your list, then export the issues currently shown.</p></div><div class="gli-actions">${can('export') ? btn('export-pdf', 'PDF', busy ? 'disabled' : '', 'gli-secondary') + btn('export-jpg', 'JPG', busy ? 'disabled' : '', 'gli-secondary') + btn('export-excel', 'Excel', busy ? 'disabled' : '', 'gli-secondary') : ''}</div></div><p class="gli-hint">PDF and JPG are formatted as a report. If the JPG spans multiple pages, the download contains numbered JPG files in a ZIP.</p><div class="gli-toolbar"><label><span class="gli-sr">Search issues</span><input id="gliQuery" type="search" value="${esc(query)}" placeholder="Search issue, owner, status or details…"></label><label><span class="gli-sr">Filter by status</span><select id="gliCategory">${option('all', 'All statuses', category)}${option('open', 'Open / pending', category)}${option('progress', 'In progress', category)}${option('resolved', 'Resolved / closed', category)}${option('other', 'Other or blank', category)}</select></label><strong>${shown.length.toLocaleString()} shown</strong><label class="gli-display"><span>Change Display</span><select id="gliDisplay">${option('cards', 'Cards', display)}${option('table', 'Excel-style table', display)}</select></label></div>${issueList}${pages > 1 ? `<div class="gli-paging">${btn('previous', '← Previous', page ? '' : 'disabled', 'gli-quiet')}<span>Page ${page + 1} of ${pages}</span>${btn('next', 'Next →', page + 1 < pages ? '' : 'disabled', 'gli-quiet')}</div>` : ''}</section></section>`;
     }
     function newEditor(issue = null) {
       editor = issue
@@ -568,6 +622,11 @@
         if (el.id === 'gliCategory') {
           category = el.value;
           page = 0;
+        } else if (el.id === 'gliDisplay') {
+          display = el.value === 'table' ? 'table' : 'cards';
+          try {
+            if (owner) root.localStorage.setItem(displayKey(owner), display);
+          } catch {}
         } else if (el.id === 'gliPasteMode') pasteMode = el.value;
         else if (el.id === 'gliSheet') prepareSheet(Number(el.value), 1);
         else if (el.id === 'gliHeaderRow') prepareSheet(sheetIndex, Number(el.value));

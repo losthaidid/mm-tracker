@@ -81,6 +81,50 @@ test('Go-Live reads formatted Excel and stores unmapped columns without altering
   assert.equal(issue.reference,'000007');assert.equal(issue.title,'Login problem');assert.deepEqual(copy(issue.extras),[{header:'Location',value:'HQ'}]);
 });
 
+test('Go-Live Change Display keeps the current issue page and actions when switching to a table', async t => {
+  const x = fixture(t), { d, ui, input } = x;
+  await ui.handle({ dataset: { gli: 'open-import' } });
+  const records = Array.from({ length: 23 }, (_, i) =>
+    [String(i + 1).padStart(4, '0'), `Issue <${i + 1}>`, i % 2 ? 'Closed' : 'Open', 'Kuala Lumpur'].join('\t')
+  );
+  input('gliPaste', ['Issue ID\tIssue\tStatus\tPlant', ...records].join('\n'));
+  await ui.handle({ dataset: { gli: 'preview-paste' } });
+  await ui.handle({ dataset: { gli: 'commit-import' } });
+  const before = copy(x.state());
+  assert.equal(d.querySelectorAll('.gli-issue').length, 20);
+  await ui.handle({ dataset: { gli: 'next' } });
+  d.getElementById('gliDisplay').focus();
+  input('gliDisplay', 'table', 'change');
+  const table = () => d.querySelector('.gli-issue-table');
+  assert.equal(d.activeElement.id, 'gliDisplay');
+  assert.equal(d.querySelector('.gli-paging span').textContent, 'Page 2 of 2');
+  assert.deepEqual([...table().tHead.rows[0].cells].slice(0, 3).map(cell => cell.textContent),
+    ['Issue ID / reference', 'Issue / summary', 'Status']);
+  assert.equal(table().tBodies[0].rows.length, 3);
+  const row = table().tBodies[0].rows[0];
+  assert.deepEqual([...row.cells].slice(0, 3).map(cell => cell.textContent), ['0021', 'Issue <21>', 'Open']);
+  assert.match(row.querySelector('.gli-extra').textContent, /PlantKuala Lumpur/);
+  await ui.handle(row.querySelector('[data-gli="edit"]'));
+  assert.equal(d.getElementById('gliEdit-title').value, 'Issue <21>');
+  await ui.handle({ dataset: { gli: 'cancel-editor' } });
+  input('gliCategory', 'resolved', 'change');
+  assert.equal(table().tBodies[0].rows.length, 11);
+  input('gliQuery', '<22>');
+  assert.equal(table().tBodies[0].rows.length, 1);
+  assert.equal(table().tBodies[0].rows[0].cells[0].textContent, '0022');
+  input('gliDisplay', 'cards', 'change');
+  assert.equal(d.querySelectorAll('.gli-issue').length, 1);
+  assert.match(d.querySelector('.gli-issue h3').textContent, /Issue <22>/);
+  input('gliDisplay', 'table', 'change');
+  x.setEdit(false);
+  assert.equal(table().querySelector('[data-gli="edit"]'), null);
+  x.setOwner('other');
+  assert.equal(d.getElementById('gliDisplay').value, 'cards');
+  x.setOwner('one');
+  assert.equal(d.getElementById('gliDisplay').value, 'table');
+  assert.deepEqual(copy(x.state()), before);
+});
+
 test('Go-Live reads a text file as issue lines and rejects stale imports after a project change', async t=>{
   const x=fixture(t),{ui}=x;
   await ui.loadFile({name:'issues.txt',size:40,text:async()=> 'First issue, with a comma\nSecond issue'});
