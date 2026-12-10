@@ -190,6 +190,46 @@
 .gli-stats small {
   opacity: 0.66;
 }
+.gli-status-breakdown {
+  min-width: 0;
+  padding: 14px 18px;
+  border: 1px solid var(--gli-border);
+  border-radius: 15px;
+  background: var(--card, #fff);
+}
+.gli-status-breakdown h3 {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+}
+.gli-status-breakdown dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.gli-status-breakdown dl > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--gli-border);
+  border-radius: 10px;
+}
+.gli-status-breakdown dt {
+  min-width: 0;
+}
+.gli-status-breakdown .gli-status {
+  display: block;
+}
+.gli-status-breakdown dd {
+  margin: 0;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
 .gli-panel {
   border: 1px solid var(--gli-border);
   background: var(--card, #fff);

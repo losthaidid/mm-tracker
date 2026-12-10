@@ -33,6 +33,8 @@
     ],
     reference: [
       'issue id',
+      'issue id reference',
+      'issue reference',
       'issue no',
       'issue number',
       'id',
@@ -88,10 +90,10 @@
         found = cols.findIndex(c => !used.has(c.index) && normal(c.header) === alias);
         if (found >= 0) break;
       }
-      if (found < 0 && field === 'title' && cols.length === 1) found = 0;
       map[field] = found;
       if (found >= 0) used.add(found);
     }
+    if (cols.length === 1 && !used.size) map.title = 0;
     return map;
   }
   function textSheet(text, kind = 'auto', name = 'Pasted issues') {
@@ -110,9 +112,38 @@
     if (rows.length < 2) throw Error('Add at least one issue after the header row.');
     return { name, rows, width: rows.reduce((n, r) => Math.max(n, r.length), 0) };
   }
-  function importRows(sheet, headerRow, map, uid) {
+  const referenceKey = value => value.trim().toLowerCase();
+  function mergeExtras(extras, columns, row) {
+    if (!columns.length) return extras;
+    const merged = extras.slice();
+    const byHeader = new Map();
+    for (const [index, { header }] of extras.entries()) {
+      if (!byHeader.has(header)) byHeader.set(header, []);
+      byHeader.get(header).push(index);
+    }
+    let changed = false;
+    for (const { label: header, index, occurrence } of columns) {
+      const value = String(row?.[index] ?? '');
+      if (!value.trim()) continue;
+      if (!byHeader.has(header)) byHeader.set(header, []);
+      const positions = byHeader.get(header);
+      // Keep the position of a later duplicate header even when an earlier cell is blank.
+      while (positions.length <= occurrence) {
+        positions.push(merged.length);
+        merged.push({ header, value: '' });
+      }
+      const position = positions[occurrence];
+      if (merged[position].value !== value) {
+        merged[position] = { header, value };
+        changed = true;
+      }
+    }
+    return changed ? merged : extras;
+  }
+  function importRows(sheet, headerRow, map, uid, existing = []) {
     const cols = columns(sheet, headerRow),
-      used = new Set();
+      used = new Set(),
+      mapped = [];
     for (const [field] of FIELDS) {
       const index = Number(map[field]);
       if (index === -1) continue;
@@ -120,43 +151,92 @@
         throw Error('Choose a valid column for ' + field + '.');
       if (used.has(index)) throw Error('Each imported column can only be mapped once.');
       used.add(index);
+      mapped.push([field, index]);
     }
-    if (!Number.isInteger(Number(map.title)) || Number(map.title) < 0)
-      throw Error('Choose the column containing each issue or summary.');
-    const records = [],
+    if (map.title < 0 && map.reference < 0)
+      throw Error('Map Issue / summary for new issues or Issue ID / reference for updates.');
+    const records = existing.slice(),
       emptyRows = [],
-      missing = [];
-    sheet.rows.slice(headerRow).forEach((row, offset) => {
-      const values = cols.map(c => String(row?.[c.index] ?? ''));
-      if (!values.some(v => v.trim())) {
-        emptyRows.push(offset + headerRow + 1);
-        return;
+      missing = [],
+      existingRefs = new Map(),
+      sourceRefs = new Map(),
+      headerCounts = new Map();
+    const extraColumns = cols
+      .filter(col => !used.has(col.index))
+      .map(col => {
+        const occurrence = headerCounts.get(col.label) || 0;
+        headerCounts.set(col.label, occurrence + 1);
+        return { ...col, occurrence };
+      });
+    for (const [index, issue] of existing.entries()) {
+      const key = referenceKey(issue.reference);
+      if (key) existingRefs.set(key, existingRefs.has(key) ? null : index);
+    }
+    let added = 0,
+      updated = 0,
+      unchanged = 0;
+    for (let i = headerRow; i < sheet.rows.length; i++) {
+      const row = sheet.rows[i],
+        sourceRow = i + 1;
+      if (!row?.some(value => String(value ?? '').trim())) {
+        emptyRows.push(sourceRow);
+        continue;
       }
-      const record = { id: uid(), extras: [] };
-      for (const [field] of FIELDS)
-        record[field] = Number(map[field]) < 0 ? '' : values[Number(map[field])];
+      const reference = String(row[map.reference] ?? '').trim();
+      const key = referenceKey(reference),
+        index = existingRefs.get(key);
+      if (key) {
+        if (sourceRefs.has(key))
+          throw Error(
+            `The same Issue ID appears on source rows ${sourceRefs.get(key)} and ${sourceRow}. Keep one row per Issue ID in the import.`
+          );
+        sourceRefs.set(key, sourceRow);
+        if (index === null)
+          throw Error(
+            `The Issue ID on source row ${sourceRow} matches more than one existing issue. Give those issues distinct references before importing.`
+          );
+      }
+      const previous = records[index];
+      const record = previous
+        ? { ...previous }
+        : { id: uid(), ...Object.fromEntries(FIELDS.map(([field]) => [field, ''])), extras: [] };
+      let changed = false;
+      for (const [field, column] of mapped) {
+        if (previous && field === 'reference') continue;
+        const value = field === 'reference' ? reference : String(row[column] ?? '');
+        if (value.trim() && value !== record[field]) {
+          record[field] = value;
+          changed = true;
+        }
+      }
       if (!record.title.trim()) {
-        missing.push(offset + headerRow + 1);
-        return;
+        missing.push(sourceRow);
+        continue;
       }
-      for (const col of cols)
-        if (!used.has(col.index) && values[col.index] !== '')
-          record.extras.push({ header: col.label, value: values[col.index] });
-      records.push(record);
-    });
+      const extras = mergeExtras(record.extras, extraColumns, row);
+      if (!previous) {
+        record.extras = extras;
+        records.push(record);
+        added++;
+      } else if (changed || extras !== previous.extras) {
+        record.extras = extras;
+        records[index] = record;
+        updated++;
+      } else unchanged++;
+      if (records.length > LIMITS.issues)
+        throw Error('This project can hold up to 2,000 Go-Live issues. Import fewer new issues.');
+    }
     if (missing.length)
       throw Error(
-        'Issue / summary is blank on source row' +
+        'New issues need an Issue / summary. It is blank on source row' +
           (missing.length > 1 ? 's ' : ' ') +
           missing.slice(0, 10).join(', ') +
           (missing.length > 10 ? ' and more' : '') +
           '. Choose a filled column or update the source.'
       );
-    if (!records.length) throw Error('No issue rows were found after the header.');
-    if (records.length > LIMITS.issues)
-      throw Error('A project can hold up to 2,000 Go-Live issues.');
+    if (!added && !updated && !unchanged) throw Error('No issue rows were found after the header.');
     validateIssues(records);
-    return { records, emptyRows };
+    return { records, emptyRows, added, updated, unchanged };
   }
   function validText(value, max) {
     return (
@@ -249,6 +329,18 @@
     for (const issue of issues) m[category(issue.status)]++;
     return m;
   }
+  function statusCounts(issues) {
+    const totals = new Map();
+    for (const issue of issues) {
+      const status = issue.status.trim().replace(/\s+/g, ' ');
+      const key = status.toLowerCase();
+      if (!totals.has(key)) totals.set(key, { status, count: 0 });
+      totals.get(key).count++;
+    }
+    return [...totals.values()].sort(
+      (a, b) => Number(!a.status) - Number(!b.status) || a.status.localeCompare(b.status)
+    );
+  }
   root.WorkHubGoLiveIssuesEngine = Object.freeze({
     FIELDS,
     LIMITS,
@@ -262,6 +354,7 @@
     validate,
     category,
     metrics,
+    statusCounts,
     letter,
   });
 })(typeof window === 'undefined' ? globalThis : window);

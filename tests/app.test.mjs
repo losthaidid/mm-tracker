@@ -6204,6 +6204,7 @@ test('Go-Live issues link one task and synchronize status from either editor', a
   el.dispatchEvent(new window.Event('input',{bubbles:true}));
  };
  issueField('title','Printer labels unavailable');
+ issueField('reference','GL-0007');
  issueField('status','On hold');
  issueField('priority','High');
  submitLocal(window,document.getElementById('gliIssueForm'));
@@ -6246,6 +6247,19 @@ test('Go-Live issues link one task and synchronize status from either editor', a
  await settle();
  assert.equal(issue().status,'Open');
  assert.equal(task().doneDate,'');
+ const issueId=issue().id;
+ await ui.handle(document.querySelector('[data-gli="open-import"]'));
+ const paste=document.getElementById('gliPaste');
+ paste.value='Issue ID / reference\tStatus\ngl-0007\tIn progress';
+ paste.dispatchEvent(new window.Event('input',{bubbles:true}));
+ await ui.handle(document.querySelector('[data-gli="preview-paste"]'));
+ await ui.handle(document.querySelector('[data-gli="commit-import"]'));
+ await settle();
+ assert.equal(api.state().projects.find(project=>project.id===projectId).goLiveIssues.length,1);
+ assert.equal(issue().id,issueId);
+ assert.equal(task().goLiveIssueId,issueId);
+ assert.equal(task().boardStatus,'doing');
+ assert.equal(issue().status,'In progress');
  api.hub.standup.open(projectId);
  const row=document.querySelector('[data-report-item="'+task().projectItemId+'"]');
  assert.match(row.querySelector('summary').textContent,/Linked task/);

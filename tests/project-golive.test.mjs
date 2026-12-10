@@ -87,6 +87,76 @@ test('Go-Live reads formatted Excel and stores unmapped columns without altering
   assert.equal(issue.reference,'000007');assert.equal(issue.title,'Login problem');assert.deepEqual(copy(issue.extras),[{header:'Location',value:'HQ'}]);
 });
 
+test('Go-Live re-pastes update matching issue references and count each current status', async t => {
+  const x = fixture(t);
+  const paste = async text => {
+    await x.ui.handle({ dataset: { gli: 'open-import' } });
+    x.input('gliPaste', text);
+    await x.ui.handle({ dataset: { gli: 'preview-paste' } });
+    await x.ui.handle({ dataset: { gli: 'commit-import' } });
+  };
+  await paste([
+    'Issue ID\tIssue\tStatus\tOwner\tResolution\tPlant\tPlant',
+    '0007\tPrinter issue\tOpen\tAisyah\tFollow up next week\tA\tB',
+    'INC-22\tWi-Fi issue\tPending\tAmir\t\t\t',
+    '0011\tBlank status case\t\t\t\t\t',
+  ].join('\n'));
+  const records = () => x.state().projects[0].goLiveIssues;
+  const firstId = records()[0].id;
+  records()[0].linkedTaskId = 'existing-task';
+  records()[0].subItems = [{ id: 'step-one', title: 'Call supplier', status: 'Not started' }];
+  const change = [
+    'Issue ID / reference\tStatus\tResolution\tPlant\tPlant',
+    '0007\tResolved\t\t\tC',
+    '  inc-22  \tClosed\t\t\t',
+  ].join('\n');
+  await paste(change);
+  assert.equal(records().length, 3);
+  assert.equal(records()[0].id, firstId);
+  assert.equal(records()[0].title, 'Printer issue');
+  assert.equal(records()[0].owner, 'Aisyah');
+  assert.equal(records()[0].resolution, 'Follow up next week');
+  assert.equal(records()[0].linkedTaskId, 'existing-task');
+  assert.equal(records()[0].subItems[0].id, 'step-one');
+  assert.deepEqual(copy(records()[0].extras), [
+    { header: 'Plant', value: 'A' },
+    { header: 'Plant', value: 'C' },
+  ]);
+  assert.equal(records()[1].reference, 'INC-22');
+  assert.match(x.ui.snapshot().notice, /0 added · 2 updated · 0 unchanged/);
+  await paste(change);
+  assert.match(x.ui.snapshot().notice, /0 added · 0 updated · 2 unchanged/);
+  const counts = [...x.d.querySelectorAll('.gli-status-breakdown dl > div')]
+    .map(row => [row.querySelector('dt').textContent, row.querySelector('dd').textContent]);
+  assert.deepEqual(counts, [['Closed', '1'], ['Resolved', '1'], ['Blank status', '1']]);
+
+  x.setProject('q');
+  await paste('Issue ID\tIssue\tStatus\n0007\tOther project\tOpen');
+  assert.equal(x.state().projects[1].goLiveIssues[0].title, 'Other project');
+  assert.equal(records()[0].title, 'Printer issue');
+});
+
+test('Go-Live imports report ambiguous references without changing existing records', t => {
+  const { w } = fixture(t), E = w.WorkHubGoLiveIssuesEngine;
+  let id = 0;
+  const parse = (rows, existing = []) =>
+    E.importRows({ rows }, 1, E.suggest(E.columns({ rows }, 1)), () => String(++id), existing);
+  const existing = parse([['Issue ID', 'Issue'], ['INC-1', 'Keep this issue']]).records;
+  const first = copy(existing[0]);
+  assert.throws(() => parse([
+    ['Issue ID', 'Status'], ['inc-1', 'Closed'], ['INC-1', 'Resolved'],
+  ], existing), /same Issue ID.*source rows 2 and 3/);
+  assert.throws(() => parse([
+    ['Issue ID', 'Status'], ['INC-1', 'Closed'],
+  ], [...existing, { ...first, id: 'legacy-copy' }]), /matches more than one existing issue/);
+  assert.throws(() => parse([
+    ['Issue ID', 'Status'], ['NEW-ID', 'Open'],
+  ], existing), /New issues need an Issue \/ summary/);
+  assert.deepEqual(copy(existing[0]), first);
+  const distinct = parse([['Issue ID', 'Issue'], ['0001', 'Padded'], ['1', 'Unpadded']], existing);
+  assert.equal(distinct.added, 2);
+});
+
 test('Go-Live Change Display keeps the current issue page and actions when switching to a table', async t => {
   const x = fixture(t), { d, ui, input } = x;
   await ui.handle({ dataset: { gli: 'open-import' } });

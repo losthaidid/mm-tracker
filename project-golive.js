@@ -267,7 +267,7 @@
         const columnOptions = selected =>
           option(-1, 'Not mapped', selected) +
           cols.map(c => option(c.index, c.letter + ' · ' + c.label, selected)).join('');
-        preview = `<div class="gli-review"><div class="gli-panel-head"><div><span class="gli-eyebrow">REVIEW BEFORE IMPORT</span><h4>${esc(sourceName)}</h4><p>Map the issue fields. Unmapped columns with values are kept as additional details.</p></div><strong>${count.toLocaleString()} issue rows</strong></div><div class="gli-form-grid"><label class="gli-field"><span>Worksheet</span><select id="gliSheet">${book.sheets.map((s, i) => option(i, s.name + (s.state && s.state !== 'visible' ? ' · hidden' : ''), sheetIndex)).join('')}</select></label><label class="gli-field"><span>Header row</span><input id="gliHeaderRow" type="number" min="1" max="${sheet.rows.length}" value="${headerRow}"></label>${E.FIELDS.map(([key, label]) => `<label class="gli-field"><span>${esc(label)}${key === 'title' ? ' *' : ''}</span><select data-gli-map="${key}">${columnOptions(mapping[key])}</select></label>`).join('')}</div><div class="gli-preview-table"><table><thead><tr>${cols
+        preview = `<div class="gli-review"><div class="gli-panel-head"><div><span class="gli-eyebrow">REVIEW BEFORE IMPORT</span><h4>${esc(sourceName)}</h4><p>Map Issue ID / reference to update matching issues. New issues need an Issue / summary. For updates, blank and unmapped fields keep their existing values.</p></div><strong>${count.toLocaleString()} issue rows</strong></div><div class="gli-form-grid"><label class="gli-field"><span>Worksheet</span><select id="gliSheet">${book.sheets.map((s, i) => option(i, s.name + (s.state && s.state !== 'visible' ? ' · hidden' : ''), sheetIndex)).join('')}</select></label><label class="gli-field"><span>Header row</span><input id="gliHeaderRow" type="number" min="1" max="${sheet.rows.length}" value="${headerRow}"></label>${E.FIELDS.map(([key, label]) => `<label class="gli-field"><span>${esc(label)}</span><select data-gli-map="${key}">${columnOptions(mapping[key])}</select></label>`).join('')}</div><div class="gli-preview-table"><table><thead><tr>${cols
           .slice(0, 6)
           .map(c => `<th>${esc(c.label)}</th>`)
           .join('')}</tr></thead><tbody>${sheet.rows
@@ -281,7 +281,7 @@
           )
           .join(
             ''
-          )}</tbody></table></div><p class="gli-hint">Preview shows the first ${Math.min(6, cols.length)} columns and 3 rows; all columns will be kept. Empty rows are skipped.</p><div class="gli-actions">${btn('commit-import', 'Add issues to project', busy || !can('edit') ? 'disabled' : '', 'gli-primary')}${btn('discard-source', 'Discard preview', '', 'gli-quiet')}</div></div>`;
+          )}</tbody></table></div><p class="gli-hint">Preview shows the first ${Math.min(6, cols.length)} columns and 3 rows; all columns will be kept. Empty rows are skipped.</p><div class="gli-actions">${btn('commit-import', 'Save imported issues', busy || !can('edit') ? 'disabled' : '', 'gli-primary')}${btn('discard-source', 'Discard preview', '', 'gli-quiet')}</div></div>`;
       }
       return `<section class="gli-panel gli-import"><div class="gli-panel-head"><div><span class="gli-eyebrow">BRING YOUR ISSUES TOGETHER</span><h3>Import issues</h3><p>Upload an Excel or text file, or paste a list or table.</p></div>${btn('cancel-import', 'Close', '', 'gli-quiet')}</div><div class="gli-import-grid"><div class="gli-import-upload"><span class="gli-upload-symbol" aria-hidden="true">↥</span><strong>Upload a file</strong><p>Excel (.xlsx / .xls), text (.txt), CSV or TSV.</p>${btn('browse', busy ? 'Reading…' : 'Choose file', busy ? 'disabled' : '', 'gli-primary')}<input id="gliFile" type="file" accept=".xlsx,.xls,.txt,.csv,.tsv" hidden></div><div><label class="gli-field"><span>Paste a list or table</span><textarea id="gliPaste" rows="6" placeholder="One issue per line, or paste rows copied from Excel…">${esc(paste)}</textarea></label><label class="gli-field"><span>Paste format</span><select id="gliPasteMode">${option('auto', 'Automatic: tabular paste or one issue per line', pasteMode)}${option('list', 'One issue per line', pasteMode)}${option('table', 'Table with headers (tab or CSV)', pasteMode)}</select></label>${btn('preview-paste', 'Review pasted issues', busy ? 'disabled' : '', 'gli-secondary')}</div></div>${preview}</section>`;
     }
@@ -449,6 +449,18 @@
       $('gliWorkspace').append(dialog);
       dialog.showModal();
     }
+    function statusBreakdown(issues) {
+      if (!issues.length) return '';
+      return `<section class="gli-status-breakdown" aria-labelledby="gliStatusBreakdownTitle">
+        <h3 id="gliStatusBreakdownTitle">Status breakdown</h3>
+        <dl>${E.statusCounts(issues)
+          .map(
+            ({ status, count }) =>
+              `<div><dt><span class="gli-status gli-status-${E.category(status)}">${esc(status || 'Blank status')}</span></dt><dd>${count.toLocaleString()}</dd></div>`
+          )
+          .join('')}</dl>
+      </section>`;
+    }
     function render(projectId) {
       sync();
       pid = projectId;
@@ -464,7 +476,7 @@
           : pageIssues.length
             ? `<div class="gli-issues">${pageIssues.map((issue, i) => issueCard(issue, page * 20 + i)).join('')}</div>`
             : emptyIssues(!!all.length);
-      return `<section id="gliWorkspace" class="gli-workspace" data-owner="${esc(owner)}" data-project="${esc(pid)}"><header class="gli-hero"><div><span class="gli-eyebrow">PROJECTS / GO-LIVE</span><h2>Every issue, in sight.</h2><p>A clear place to capture, follow and share the issues encountered during Go-Live.</p><div class="gli-actions">${can('edit') ? btn('new', '+ Add issue', '', 'gli-primary') + btn('open-import', '↥ Import issues', '', 'gli-light') : ''}</div></div><div class="gli-hero-mark" aria-hidden="true"><span>✓</span><i></i><b>01</b><b>02</b><b>03</b></div></header><div class="gli-stats"><div><span>ISSUES</span><strong>${m.total}</strong><small>in this project</small></div><div><span>OPEN / PENDING</span><strong>${m.open}</strong><small>needs attention</small></div><div><span>IN PROGRESS</span><strong>${m.progress}</strong><small>being worked on</small></div><div><span>RESOLVED / CLOSED</span><strong>${m.resolved}</strong><small>completed</small></div><div><span>OTHER / BLANK</span><strong>${m.other}</strong><small>other statuses</small></div></div>${notice ? `<div class="gli-notice${problem ? ' is-error' : ''}" role="status">${esc(notice)}</div>` : ''}${editorView()}${importView()}<section class="gli-panel gli-register"><div class="gli-panel-head"><div><span class="gli-eyebrow">THE ISSUE REGISTER</span><h3>Project issues</h3><p>Search or filter your list, then export the issues currently shown.</p></div><div class="gli-actions">${can('export') ? btn('export-pdf', 'PDF', busy ? 'disabled' : '', 'gli-secondary') + btn('export-jpg', 'JPG', busy ? 'disabled' : '', 'gli-secondary') + btn('export-excel', 'Excel', busy ? 'disabled' : '', 'gli-secondary') : ''}</div></div><p class="gli-hint">PDF and JPG are formatted as a report. If the JPG spans multiple pages, the download contains numbered JPG files in a ZIP.</p><div class="gli-toolbar"><label><span class="gli-sr">Search issues</span><input id="gliQuery" type="search" value="${esc(query)}" placeholder="Search issue, owner, status or details…"></label><label><span class="gli-sr">Filter by status</span><select id="gliCategory">${option('all', 'All statuses', category)}${option('open', 'Open / pending', category)}${option('progress', 'In progress', category)}${option('resolved', 'Resolved / closed', category)}${option('other', 'Other or blank', category)}</select></label><strong>${shown.length.toLocaleString()} shown</strong><label class="gli-display"><span>Change Display</span><select id="gliDisplay">${option('cards', 'Cards', display)}${option('table', 'Excel-style table', display)}</select></label>${columnFilters.size ? btn('clear-column-filters', 'Clear column filters', '', 'gli-secondary') : ''}</div>${issueList}${pages > 1 ? `<div class="gli-paging">${btn('previous', '← Previous', page ? '' : 'disabled', 'gli-quiet')}<span>Page ${page + 1} of ${pages}</span>${btn('next', 'Next →', page + 1 < pages ? '' : 'disabled', 'gli-quiet')}</div>` : ''}</section></section>`;
+      return `<section id="gliWorkspace" class="gli-workspace" data-owner="${esc(owner)}" data-project="${esc(pid)}"><header class="gli-hero"><div><span class="gli-eyebrow">PROJECTS / GO-LIVE</span><h2>Every issue, in sight.</h2><p>A clear place to capture, follow and share the issues encountered during Go-Live.</p><div class="gli-actions">${can('edit') ? btn('new', '+ Add issue', '', 'gli-primary') + btn('open-import', '↥ Import issues', '', 'gli-light') : ''}</div></div><div class="gli-hero-mark" aria-hidden="true"><span>✓</span><i></i><b>01</b><b>02</b><b>03</b></div></header><div class="gli-stats"><div><span>ISSUES</span><strong>${m.total}</strong><small>in this project</small></div><div><span>OPEN / PENDING</span><strong>${m.open}</strong><small>needs attention</small></div><div><span>IN PROGRESS</span><strong>${m.progress}</strong><small>being worked on</small></div><div><span>RESOLVED / CLOSED</span><strong>${m.resolved}</strong><small>completed</small></div><div><span>OTHER / BLANK</span><strong>${m.other}</strong><small>other statuses</small></div></div>${statusBreakdown(all)}${notice ? `<div class="gli-notice${problem ? ' is-error' : ''}" role="status">${esc(notice)}</div>` : ''}${editorView()}${importView()}<section class="gli-panel gli-register"><div class="gli-panel-head"><div><span class="gli-eyebrow">THE ISSUE REGISTER</span><h3>Project issues</h3><p>Search or filter your list, then export the issues currently shown.</p></div><div class="gli-actions">${can('export') ? btn('export-pdf', 'PDF', busy ? 'disabled' : '', 'gli-secondary') + btn('export-jpg', 'JPG', busy ? 'disabled' : '', 'gli-secondary') + btn('export-excel', 'Excel', busy ? 'disabled' : '', 'gli-secondary') : ''}</div></div><p class="gli-hint">PDF and JPG are formatted as a report. If the JPG spans multiple pages, the download contains numbered JPG files in a ZIP.</p><div class="gli-toolbar"><label><span class="gli-sr">Search issues</span><input id="gliQuery" type="search" value="${esc(query)}" placeholder="Search issue, owner, status or details…"></label><label><span class="gli-sr">Filter by status</span><select id="gliCategory">${option('all', 'All statuses', category)}${option('open', 'Open / pending', category)}${option('progress', 'In progress', category)}${option('resolved', 'Resolved / closed', category)}${option('other', 'Other or blank', category)}</select></label><strong>${shown.length.toLocaleString()} shown</strong><label class="gli-display"><span>Change Display</span><select id="gliDisplay">${option('cards', 'Cards', display)}${option('table', 'Excel-style table', display)}</select></label>${columnFilters.size ? btn('clear-column-filters', 'Clear column filters', '', 'gli-secondary') : ''}</div>${issueList}${pages > 1 ? `<div class="gli-paging">${btn('previous', '← Previous', page ? '' : 'disabled', 'gli-quiet')}<span>Page ${page + 1} of ${pages}</span>${btn('next', 'Next →', page + 1 < pages ? '' : 'disabled', 'gli-quiet')}</div>` : ''}</section></section>`;
     }
     function newEditor(issue = null) {
       editor = issue
@@ -543,7 +555,7 @@
         sourceName = file.name;
         importing = true;
         prepareSheet(selected);
-        say('Review the columns before adding issues.');
+        say('Review the columns before saving imported issues.');
       } finally {
         if (token === serial) {
           busy = false;
@@ -561,22 +573,20 @@
       book = { sheets: [sheet] };
       sourceName = 'Pasted issues';
       prepareSheet(0);
-      say('Review the columns before adding issues.');
+      say('Review the columns before saving imported issues.');
     }
     function commitImport() {
       guard('edit');
       if (!book || !mapping) throw Error('Review an import first.');
-      const result = E.importRows(currentSheet(), headerRow, mapping, uid),
-        existing = records().length;
-      if (existing + result.records.length > E.LIMITS.issues)
-        throw Error('This project can hold up to 2,000 Go-Live issues. Import fewer issues.');
-      const id = pid,
-        additions = result.records;
-      const ok = a.mutate(d => {
-        const p = d.projects.find(x => x.id === id);
-        if (!p) throw Error('Project no longer exists.');
-        (p.goLiveIssues || (p.goLiveIssues = [])).push(...additions);
-      });
+      const id = pid;
+      const result = E.importRows(currentSheet(), headerRow, mapping, uid, records());
+      const ok =
+        (!result.added && !result.updated) ||
+        a.mutate(d => {
+          const p = d.projects.find(x => x.id === id);
+          if (!p) throw Error('Project no longer exists.');
+          p.goLiveIssues = copy(result.records);
+        });
       if (ok) {
         book = null;
         mapping = null;
@@ -584,8 +594,12 @@
         importing = false;
         page = 0;
         say(
-          additions.length.toLocaleString() +
-            ' issues added.' +
+          [
+            result.added.toLocaleString() + ' added',
+            result.updated.toLocaleString() + ' updated',
+            result.unchanged.toLocaleString() + ' unchanged',
+          ].join(' · ') +
+            '.' +
             (result.emptyRows.length ? ' ' + result.emptyRows.length + ' empty rows skipped.' : '')
         );
         refresh();
