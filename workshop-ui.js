@@ -18,6 +18,11 @@
     const section = () => document.getElementById('iwWorkspace');
     const modal = () => document.getElementById('modal');
     const getProject = () => a.project();
+    const rememberFilters = globalThis.WorkHubFilterMemory?.track(
+      'implementation-workshop',
+      () => ({ filter: view.filter, search: view.search, topic: view.topic }),
+      saved => Object.assign(view, saved)
+    );
     function sync(project) {
       const next = a.account();
       if (account !== next || view.projectId !== project.id) {
@@ -33,6 +38,7 @@
       }
       const list = E.rows(project);
       if (!list.some(row => row.id === view.workshopId)) view.workshopId = list[0]?.id || '';
+      rememberFilters?.(account, JSON.stringify([project.id, view.workshopId]));
       return list.find(row => row.id === view.workshopId);
     }
 
@@ -346,6 +352,7 @@
     }
 
     function redrawQuestions(project, workshop) {
+      rememberFilters?.(account, JSON.stringify([project.id, view.workshopId]));
       const host = section()?.querySelector('#iwQuestions');
       if (host && project.id === view.projectId && workshop)
         host.innerHTML = questionList(workshop);

@@ -74,6 +74,11 @@
       tell: a.tell,
       change: () => refresh('terrarium'),
     });
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'my-day',
+      () => ({ activeGroup, radarKind }),
+      saved => ({ activeGroup, radarKind } = saved)
+    );
     function sync() {
       const next = a.ready() ? a.owner() : '';
       if (next !== owner) {
@@ -94,6 +99,14 @@
         }
         document.querySelectorAll('.md-celebration').forEach(x => x.remove());
       }
+      rememberFilters?.(owner);
+      if (
+        owner &&
+        activeGroup &&
+        activeGroup !== 'none' &&
+        !store().groups.some(g => g.id === activeGroup)
+      )
+        activeGroup = '';
       visual.sync();
       rest.sync();
       return next;

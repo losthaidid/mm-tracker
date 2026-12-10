@@ -73,6 +73,11 @@
           ''
         )}</nav><label class="um-search">Find a person<input id="umSearch" type="search" maxlength="150" placeholder="Name or email…" value="${esc(query)}"></label>${button('refresh', '↻ Refresh')}</div><p id="umNotice" role="status" aria-live="polite"></p><div class="um-layout"><div id="umList"></div><aside id="umInspector"></aside></div></section>`;
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'user-management',
+      () => ({ query, tab }),
+      saved => ({ query, tab } = saved)
+    );
     async function open() {
       if (!owner()) throw Error('Owner access required.');
       clear();
@@ -112,6 +117,7 @@
       for (const b of document.querySelectorAll('.um-room button')) b.disabled = busy;
     }
     function paint() {
+      rememberFilters?.(account);
       if (!data) return;
       document.getElementById('umStats').innerHTML = [
         ['Pending requests', data.requests.filter(r => r.status === 'pending').length],
@@ -128,6 +134,7 @@
       notice(error || 'Only the Owner can approve accounts or change access.', !!error);
     }
     function paintList() {
+      rememberFilters?.(account);
       if (!data) return;
       const q = query.toLowerCase();
       let rows = tab === 'requests' ? data.requests : tab === 'users' ? data.users : data.history;

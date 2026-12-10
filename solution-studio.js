@@ -42,6 +42,11 @@
       if (!list.some(p => p.id === processId)) processId = list[0]?.id || '';
       if (!r.proposals.some(p => p.id === proposalId && p.processId === processId)) proposalId = r.proposals.find(p => p.processId === processId && p.status === 'Agreed')?.id || r.proposals.find(p => p.processId === processId)?.id || '';
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'solution-studio',
+      () => ({ query, companyFilter }),
+      saved => ({ query, companyFilter } = saved)
+    );
     function sync() {
       if (owner !== a.owner() || pid !== a.state().activeProjectId) {
         simulator.reset(); if (dialog && $('ssStudioForm')) a.closeModal();
@@ -52,6 +57,7 @@
       if (!sourceChosen && isDemo && (E.records(a.state(), pid).products.length || E.records(a.state(), pid).processes.length)) {
         isDemo = false; productId = processId = proposalId = companyFilter = query = ''; simulator.reset();
       }
+      rememberFilters?.(owner, pid);
       if (!$('ssWorkspace')) simulator.stop();
       selectDefaults(); experience.sync();
     }

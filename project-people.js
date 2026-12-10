@@ -23,6 +23,11 @@
         throw Error('Reopen People & Responsibilities after signing in or switching projects.');
       if (document.body.classList.contains('hub-private')) throw Error('Turn off screen privacy before editing or exporting contacts.');
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'project-people',
+      () => ({ query, department, areaFilter, activityFilter, onlyUnassigned, showHidden }),
+      saved => ({ query, department, areaFilter, activityFilter, onlyUnassigned, showHidden } = saved)
+    );
     function sync() {
       if (owner !== a.owner() || pid !== state().activeProjectId) {
         clearChipDrag();
@@ -31,6 +36,7 @@
         query = department = areaFilter = activityFilter = selected = ''; armed = drag = dialog = null;
         zoom = 1; scroll = { left: 0, top: 0 }; trayScroll = 0; onlyUnassigned = showHidden = false;
       }
+      rememberFilters?.(owner, pid);
       if (selected && !person(selected)) selected = '';
       const r = records(), areas = E.project(state(), pid).mmAreas;
       if (areaFilter && !areas.some(a => a.id === areaFilter)) areaFilter = '';

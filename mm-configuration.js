@@ -68,6 +68,11 @@
     let lastRun = null;
     let mayRun = false;
 
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'sap-configuration',
+      () => ({ kind, query }),
+      saved => ({ kind, query } = saved)
+    );
     function sync() {
       const cloud = a.cloud();
       const next = ready() ? cloud.user.id : '';
@@ -518,6 +523,7 @@
     }
 
     function configRows() {
+      rememberFilters?.(can() ? a.cloud().user?.id : '');
       const rows = E.entries(a.state(), kind).filter(row =>
         [rowLabel(row), rowInfo(row)].some(value =>
           value.toLowerCase().includes(query.trim().toLowerCase())
@@ -539,6 +545,7 @@
     }
 
     function configuration() {
+      rememberFilters?.(can() ? a.cloud().user?.id : '');
       return `<section class="mmc-panel mmc-maintain">
         <div class="mmc-maintain-head"><div><h3>Maintain configuration</h3>
         <p>Keep your own settings for a valuation area, movement, plant, or G/L mapping.</p></div>

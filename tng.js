@@ -92,6 +92,11 @@
           (!chosenDates.size || chosenDates.has(day(r))) &&
           (filter === 'all' || filter === r.kind)
       );
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'tng-statement',
+      () => ({ basis, filter }),
+      saved => ({ basis, filter } = saved)
+    );
     function sync() {
       const next = a.ready() ? a.owner() : '';
       if (next !== owner) {
@@ -194,7 +199,13 @@
       const groups = claimType === 'client-site' ? E.evidenceGroups(evidenceRows()) : [];
       return `<section class="tng-evidence-plan"><div><span class="hub-kicker">YOUR CLAIM PACK</span><h3>${claimType === 'client-site' ? 'One journey, one caption.' : 'Special claims evidence'}</h3><p>${claimType === 'client-site' ? 'Toll crops join by transaction date: To before 12:00 noon, Return from noon onward. Posted-date filters do not change the PDF grouping. Captions are editable; they do not change your expenses.' : 'Your existing evidence format is kept: individual source crops, without To / Return grouping or toll captions.'}</p></div>${groups.length ? `<div class="tng-evidence-groups">${groups.map(g => `<label class="tng-evidence-group"><span>${esc(g.date)} · ${g.rows.length} crop${g.rows.length === 1 ? '' : 's'}${g.direction === 'review' ? ' · Edit the missing time first' : ''}</span><input data-tng-caption="${esc(g.key)}" maxlength="120" aria-label="Caption for ${esc(g.date + ' ' + g.direction)}" value="${esc(captions[g.key] ?? g.caption)}"></label>`).join('')}</div>` : claimType === 'client-site' ? '<p class="hint">Select PDF records to see the journey groups and edit their captions. Manual entries have no source crop.</p>' : ''}</section>`;
     }
+    const rememberDates = root.WorkHubFilterMemory?.track(
+      'tng-statement-dates',
+      () => ({ from, to }),
+      saved => ({ from, to } = saved)
+    );
     function html() {
+      rememberDates?.(owner, session?.source.fileHash || 'manual', session);
       const shown = visible(),
         size = 50;
       page = Math.max(0, Math.min(page, Math.max(0, Math.ceil(shown.length / size) - 1)));
@@ -238,6 +249,7 @@
       }</tbody></table></div><div class="tng-pagination">${button('previous', 'Previous', page ? '' : 'disabled', 'small')}<span>${shown.length ? Math.min(page * size + 1, shown.length) : 0}–${Math.min((page + 1) * size, shown.length)} of ${shown.length}</span>${button('next', 'Next', (page + 1) * size < shown.length ? '' : 'disabled', 'small')}</div></div><aside class="tng-preview">${previewHTML()}</aside></div><div class="tng-savebar"><div><strong>${selected().length} selected · ${C.money(selected().reduce((n, r) => n + r.amountCents, 0))}</strong><small>Save adds confirmed expenses to Schedule’s monthly claims.</small></div><div class="actions">${button('pdf', exporting ? 'Preparing…' : '↓ Evidence PDF', exporting ? 'disabled' : '')}${button('zip', '↓ Crop images ZIP', exporting ? 'disabled' : '')}${button('save', '✓ Save selected expenses', busy || !selected().length ? 'disabled' : '', 'primary')}</div></div></section>`;
     }
     function paint() {
+      rememberFilters?.(owner);
       if (!openNow()) return;
       previewToken++;
       $('modalBody').innerHTML = html();
@@ -246,6 +258,7 @@
     function open() {
       sync();
       if (!a.ready()) return;
+      rememberFilters?.(owner);
       a.openModal('TNG statement desk', html());
       $('modal').classList.remove('hub-drawer');
       void drawPreview();
@@ -324,7 +337,7 @@
         to = '';
         chosenDates.clear();
         page = 0;
-        filter = 'all';
+        if (!rememberFilters) filter = 'all';
         if (pendingSource) {
           const found = rows.find(
             r => E.sourceKey(session.source.cardKey, r) === pendingSource.key

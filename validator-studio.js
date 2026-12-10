@@ -3601,8 +3601,14 @@
         }
         <div class="val-pagination">${btn('comparison-page', '← Previous', 'data-delta="-1"' + (!comparisonPage ? ' disabled' : ''), 'val-quiet')}<span>Page ${comparisonPage + 1} of ${Math.max(1, Math.ceil(total / 50))}</span>${btn('comparison-page', 'Next →', 'data-delta="1"' + ((comparisonPage + 1) * 50 >= total ? ' disabled' : ''), 'val-quiet')}</div></section>`;
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'validation-results',
+      () => ({ filter, search, comparisonFilter, attentionSearch, attentionSeverity }),
+      saved => ({ filter, search, comparisonFilter, attentionSearch, attentionSeverity } = saved)
+    );
     function resultsView() {
       refreshBulkFixes();
+      rememberFilters?.(result ? owner : '', draft?.id || '', currentRunId);
       if (!rows.length) return '';
       const group = currentAttentionGroup(),
         affected = group ? new Set(group.indices) : null,

@@ -23,6 +23,11 @@
       result = '',
       fromDraft = false;
 
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'wordcraft',
+      () => ({ level, search }),
+      saved => ({ level, search } = saved)
+    );
     function reset() {
       lessonId = level = search = result = '';
       fromDraft = false;
@@ -134,6 +139,7 @@
     }
 
     function render() {
+      rememberFilters?.();
       const lesson = byId.get(lessonId);
       return lesson ? article(lesson) : catalog();
     }
@@ -144,6 +150,7 @@
     }
 
     function updateResults() {
+      rememberFilters?.();
       const found = results();
       $('egCount').textContent = found.summary;
       $('egResults').innerHTML = found.html;

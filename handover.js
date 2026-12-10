@@ -56,6 +56,11 @@
       editor = null;
       if (currentEditor(draft)) a.closeModal();
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'handover',
+      () => ({ query, kind, project, company, completed }),
+      saved => ({ query, kind, project, company, completed } = saved)
+    );
     function sync() {
       Layout?.sync();
       const next = a.ready() ? a.owner() : '';
@@ -72,6 +77,7 @@
         completed = busy = error = false;
         page = previewPage = 0;
       }
+      rememberFilters?.(owner, '', generation);
       const lostEditAccess =
         edits.size &&
         (!canEdit() ||

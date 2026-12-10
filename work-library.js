@@ -104,6 +104,11 @@
       fieldQuery = '',
       timelineState = null,
       undo = null;
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'snippets',
+      () => ({ subjectQuery, bundle, query, fieldQuery }),
+      saved => ({ subjectQuery, bundle, query, fieldQuery } = saved)
+    );
     function sync() {
       const next = a.owner?.() || '';
       if (owner !== next) {
@@ -114,6 +119,7 @@
         compose = fieldSource = insertField = timelineState = undo = null;
         $('wlUndo')?.remove();
       }
+      rememberFilters?.(owner);
       return next;
     }
     function ready() {
@@ -1325,15 +1331,18 @@
     document.addEventListener('input', event => {
       if (event.target.id === 'wlSubjectSearch') {
         subjectQuery = event.target.value;
+        rememberFilters?.(owner);
         $('wlSubjectCards').innerHTML = subjectCards();
       }
       if (event.target.id === 'wlSnippetSearch') {
         query = event.target.value;
+        rememberFilters?.(owner);
         $('wlSnippetCards').innerHTML = cards();
       }
       if (event.target.closest?.('#wlCompose')) updatePreview();
       if (event.target.id === 'wlFieldSearch') {
         fieldQuery = event.target.value;
+        rememberFilters?.(owner);
         const q = fieldQuery.toLowerCase();
         $('wlFieldRows').innerHTML = fieldRows(
           data().fields.filter(f =>

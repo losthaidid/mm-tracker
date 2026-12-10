@@ -53,6 +53,11 @@
         'procedure-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
     const current = () => rows().find(p => p.id === selected);
     const dirty = () => !!draft && JSON.stringify(draft) !== start;
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'written-procedures',
+      () => ({ query, category, archive }),
+      saved => ({ query, category, archive } = saved)
+    );
     function sync() {
       const next = ready() ? a.cloud().user?.id || '' : '';
       if (next !== owner || !can('view')) {
@@ -68,6 +73,7 @@
         reviewSource = '';
         expanded.clear();
       }
+      rememberFilters?.(can('view') ? owner : '');
       if (!draft && current() && reviewSource !== JSON.stringify(current())) {
         checked.clear();
         reviewed.clear();
@@ -425,6 +431,7 @@
       const el = e.target;
       if (el.id === 'wpSearch') {
         query = el.value;
+        rememberFilters?.(can('view') ? owner : '');
         if ($('wpLibraryCards')) $('wpLibraryCards').innerHTML = cards();
         if ($('wpCount')) $('wpCount').textContent = visible().length + ' shown';
         return;

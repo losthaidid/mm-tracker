@@ -852,6 +852,7 @@
       ).join('')}</tbody></table></div></details>`;
     }
     function reportView() {
+      rememberFilters?.(result ? owner : '', JSON.stringify([files.A.name, files.B.name]), result);
       if (!result) return '';
       const r = result,
         indices = [];
@@ -879,6 +880,14 @@
         })
         .join('')}</tbody></table></div></section>`;
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'file-comparison',
+      () => ({ filter }),
+      saved => ({ filter } = saved),
+      () => ({
+        filter: activePair()?.view?.filter || (result && !result.differentRows ? 'all' : 'different'),
+      })
+    );
     function render() {
       sync();
       const reading = files.A.reading || files.B.reading,

@@ -414,6 +414,7 @@
       return `<section class="val-card vrc-mapping" data-val-context="${revision}"><div class="val-panel-title"><div><span class="val-eyebrow">CONNECT THE TWO FILES</span><h3>Match records, then compare their values.</h3></div><span class="val-chip">${fields.filter(f => f.key).length} matching key(s)</span></div><p class="val-help">Choose keys that stay unchanged when records are exploded. Material can be a key; add an original record ID if the same Material occurs on several original rows. Matching keys stay included and compare as exact text. Uncheck a key before excluding its field. Repeated keys in File A are flagged as ambiguous. Values keep their case and leading zeros.</p><div class="vrc-bulk-map"><div><strong>Map from A ${F.col(files.A.startColumn)} → B ${F.col(files.B.startColumn)}</strong><p class="val-help">Pair the remaining columns in order, even when headers differ. Existing matching-key mappings stay in place. Review the mapping before comparing.</p></div>${button('map-position', 'Map columns by position', disabled)}</div><details class="vrc-columns" open><summary>Columns and matching keys</summary>${table(visible, 'mapping')}${skipped.length ? `<div class="vrc-skipped-tools">${button('skipped', (showSkipped ? 'Hide' : 'Show') + ' skipped columns (' + skipped.length + ')', `aria-expanded="${showSkipped}" aria-controls="vrcSkippedColumns"`, 'val-quiet')}</div>${showSkipped ? `<div id="vrcSkippedColumns">${table(skipped, 'skipped')}</div>` : ''}` : ''}</details><p class="val-help">Compare All affects non-key fields within both starting-column ranges, across every page. Matching key All selects or clears every mapped column across all pages, including columns before the starts. Unmapped columns stay unselected. Every selected key must match to group records. Matching keys stay separately selected, including keys before the starts. Distinct File B values are joined with commas. Comma-list comparisons ignore list order and spaces around each item; Exact text compares the whole resulting text. Header names are labels. ${unmapped.length ? 'File B columns not compared: ' + esc(unmapped.map(short).join(', ')) + '.' : ''}</p><fieldset class="vrc-pair-options"><legend>Parent / dependent assignments</legend><label class="val-toggle"><input type="checkbox" data-vrc-pair="enabled"${relationship.enabled ? ' checked' : ''}${disabled}><span>Also compare which dependent values belong to each parent</span></label><div class="val-fields"><label class="val-label">Parent field<select data-vrc-pair="parent"${disabled}>${option(-1, 'Choose a parent field', relationship.parent)}${available.map(f => option(f.a, files.A.data.headers[f.a], relationship.parent)).join('')}</select></label><label class="val-label">Dependent field<select data-vrc-pair="dependent"${disabled}>${option(-1, 'Choose a dependent field', relationship.dependent)}${available.map(f => option(f.a, files.A.data.headers[f.a], relationship.dependent)).join('')}</select></label></div><p class="val-help">For Plant / Storage Location: File A can contain explicit (plant) groups or lists paired by position. File B should have one plant and storage location per row. Details show missing and extra distinct pairings. Other formats are flagged for review.</p></fieldset></section>`;
     }
     function reportView() {
+      rememberFilters?.(result ? owner : '', '', result);
       if (!result) return '';
       const selected = result.rows
         .map((r, i) => ({ r, i }))
@@ -490,6 +491,11 @@
           )}</tbody></table></div>${row.bIndices.length > 50 ? '<p>First 50 source rows shown. All distinct values are included in the report.</p>' : ''}</section>`
       );
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'workbook-reconciliation',
+      () => ({ filter }),
+      saved => ({ filter } = saved)
+    );
     function render() {
       sync();
       patchBulkState();

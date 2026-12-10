@@ -103,6 +103,11 @@
       statusReturn = null,
       owner = '';
     const workshop = root.WorkHubLabWorkshop?.install({ ...a, caseForm, attemptForm, openRecord });
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'troubleshooting-lab',
+      () => ({ query, view }),
+      saved => ({ query, view } = saved)
+    );
     function resetOwner() {
       const next = a.owner?.() || '';
       if (next !== owner) {
@@ -750,6 +755,7 @@
     }
     function render() {
       resetOwner();
+      rememberFilters?.(owner);
       const rows = cases().filter(
           c =>
             (view === 'archived' ? c.archived : !c.archived) &&

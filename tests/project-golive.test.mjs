@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 const source = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const copy = value => JSON.parse(JSON.stringify(value));
-function fixture(t) {
+function fixture(t, previous) {
   const dom = new JSDOM('<body><div id="view"></div></body>', {runScripts:'outside-only',url:'https://example.test/',pretendToBeVisual:true});
   t.after(() => dom.window.close());
   const w=dom.window,d=w.document; Object.assign(w,{Blob,TextEncoder,TextDecoder,setImmediate,clearImmediate});
@@ -13,8 +13,9 @@ function fixture(t) {
     this.open = false;
     this.dispatchEvent(new w.Event('close'));
   };
-  for (const file of ['vendor/jszip.min.js','vendor/ssf.js','validator-engine.js','validator-files.js','vendor/sheetjs/xlsx.full.min.js','project-golive-engine.js','project-golive-files.js','project-golive.js']) w.eval(source(file));
-  let data={activeProjectId:'p',projects:[{id:'p',name:'Launch A'},{id:'q',name:'Launch B'}],workhub:{preferences:{workspace:'My WorkHub'}}};
+  for (const [key, value] of Object.entries(previous?.storage || {})) w.localStorage.setItem(key, value);
+  for (const file of ['filter-memory.js','vendor/jszip.min.js','vendor/ssf.js','validator-engine.js','validator-files.js','vendor/sheetjs/xlsx.full.min.js','project-golive-engine.js','project-golive-files.js','project-golive.js']) w.eval(source(file));
+  let data=previous?.state || {activeProjectId:'p',projects:[{id:'p',name:'Launch A'},{id:'q',name:'Launch B'}],workhub:{preferences:{workspace:'My WorkHub'}}};
   let owner='one',ready=true,edit=true,exportable=true,downloads=[];
   w.WorkHubCurrentAccess={can:(_,action)=>action==='edit'?edit:action==='export'?exportable:true};
   w.WorkHubDialogs={confirm:async()=>true};
@@ -189,6 +190,20 @@ test('Go-Live table combines value filters, keeps headers available with no matc
   selectValue(blanks, '(Blanks)', true);
   apply(blanks);
   assert.deepEqual(visibleIds(), ['0004']);
+  input('gliQuery', 'Password');
+  input('gliCategory', 'open', 'change');
+  x.setProject('q');
+  assert.equal(d.getElementById('gliQuery').value, '');
+  x.setProject('p');
+  assert.equal(d.getElementById('gliQuery').value, 'Password');
+  assert.equal(d.getElementById('gliCategory').value, 'open');
+  assert.deepEqual(visibleIds(), ['0004']);
+  const reopened = fixture(t, { state: copy(x.state()), storage: { ...w.localStorage } });
+  assert.equal(reopened.d.getElementById('gliDisplay').value, 'table');
+  assert.equal(reopened.d.getElementById('gliQuery').value, 'Password');
+  assert.equal(reopened.d.querySelector('.gli-issue-table tbody tr td').textContent, '0004');
+  reopened.setOwner('other');
+  assert.equal(reopened.d.getElementById('gliQuery').value, '');
 });
 
 test('Go-Live reads a text file as issue lines and rejects stale imports after a project change', async t=>{

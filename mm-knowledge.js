@@ -178,6 +178,11 @@
         { esc, option }
       );
 
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'mm-knowledge',
+      () => ({ query, edition, area }),
+      saved => ({ query, edition, area } = saved)
+    );
     function sync() {
       const now = mayRead() ? JSON.stringify([a.owner(), a.generation()]) : '';
       if (now !== identity) {
@@ -189,6 +194,7 @@
         processes?.reset();
         screenFields?.reset();
       }
+      rememberFilters?.(mayRead() ? a.owner() : '', '', a.generation());
       if (!a.active() && document.querySelector('#modal[open] .mmk-reader')) a.closeModal();
       terms?.sync();
       processes?.sync();
@@ -248,6 +254,7 @@
       return `${switcher}<section class="mmk-workspace rv-configuration" data-access-feature="knowledge">${a.reading?.layout('configuration', library) ?? library}</section>`;
     }
     function updateResults() {
+      rememberFilters?.(mayRead() ? a.owner() : '', '', a.generation());
       const results = search(query, edition, area);
       $('mmkCount').textContent = resultLabel(results);
       $('mmkResults').innerHTML = cards(results);

@@ -83,6 +83,11 @@
       if (!a.ready() || !account || !can(action))
         throw Error('Your account does not allow this Files action.');
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'files',
+      () => ({ query, type }),
+      saved => ({ query, type } = saved)
+    );
     function sync() {
       api.sync();
       const next = a.ready() ? a.owner() : '';
@@ -113,6 +118,7 @@
         page = 0;
         qrFile = qrLink = '';
       }
+      rememberFilters?.(account, '', generation);
       previews.sync();
       const b = document.getElementById('driveSettingsButton');
       if (b) b.hidden = !a.ready() || !can();

@@ -312,6 +312,11 @@
     let code, query, selected, results;
     const $ = id => document.getElementById(id);
     const selection = () => results.find(entry => entry.id === selected);
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'sap-screen-fields',
+      () => ({ code, query }),
+      saved => ({ code, query } = saved)
+    );
     function refresh() {
       results = find(code, query);
       if (!selection()) selected = results[0]?.id || '';
@@ -333,6 +338,8 @@
       }
     }
     function render() {
+      rememberFilters?.();
+      refresh();
       return (
         '<section id="mmfWorkspace" class="mmf-workspace" data-access-feature="knowledge"><div class="mmf-heading">' +
         '<h2>SAP MM Screen Field Reference</h2><p>Find a SAP ECC field and see where it sits, what controls it, and what happens in the next transaction.</p></div>' +
@@ -356,6 +363,7 @@
       );
     }
     function update(resetScroll) {
+      rememberFilters?.();
       refresh();
       $('mmfCount').textContent = results.length;
       $('mmfFields').innerHTML = nav(results, selected, code);

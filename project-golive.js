@@ -71,6 +71,23 @@
       problem = false,
       serial = 0;
     const columnFilters = new Map();
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'go-live-issues',
+      () => ({
+        query,
+        category,
+        columns: [...columnFilters].map(([key, values]) => [key, [...values]]),
+      }),
+      saved => {
+        query = saved.query;
+        category = saved.category;
+        columnFilters.clear();
+        for (const pair of saved.columns) {
+          if (Array.isArray(pair) && tableFields.includes(pair[0]) && Array.isArray(pair[1]))
+            columnFilters.set(pair[0], new Set(pair[1].filter(value => typeof value === 'string')));
+        }
+      }
+    );
     const $ = id => document.getElementById(id),
       state = () => a.state(),
       project = () => state().projects.find(p => p.id === pid),
@@ -126,6 +143,7 @@
         owner = account;
         pid = nextProject;
       }
+      rememberFilters?.(owner, pid);
     }
     function refresh() {
       const el = $('gliWorkspace');

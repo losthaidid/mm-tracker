@@ -484,8 +484,14 @@
       }
       return `<header class="dr-explore-heading"><span class="dr-eyebrow">${group ? 'REPEATED RECORDS' : esc(n.type.toUpperCase())}</span><h2>${esc(formatLabel(n))}</h2><code>${esc(n.path)}</code><div class="dr-import-actions">${button('scope', 'Report this section')}${parents.has(n.id) ? button('parent', '↑ Parent section', 'data-id="' + parents.get(n.id) + '"') : ''}</div></header>${n.attrs.length ? '<details class="dr-attributes"><summary>XML attributes</summary><dl>' + n.attrs.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl></details>' : ''}${content}`;
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'data-reader',
+      () => ({ query, hideEmpty, friendly }),
+      saved => ({ query, hideEmpty, friendly } = saved)
+    );
     function paint(full = false) {
       const el = $('dataReader');
+      rememberFilters?.(doc ? owner : '', doc?.name || '', doc);
       if (!el || el.dataset.owner !== owner) return;
       el.classList.toggle('dr-loaded', !!doc);
       el.dataset.view = tab;

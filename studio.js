@@ -380,7 +380,8 @@
       stepId = '',
       processArchive = false,
       sessionView = 'active',
-      search = '',
+      knowledgeSearch = '',
+      waitingSearch = '',
       board = false,
       dragId = '',
       walkTimer = 0,
@@ -1507,14 +1508,14 @@
     }
     function knowledge() {
       if (mmKnowledge?.selected()) return mmKnowledge.render();
-      const folderPanel = knowledgeGarden?.panel(search) || '';
-      const chapters = knowledgeGarden?.cards(search) || { html: '', count: 0 };
+      const folderPanel = knowledgeGarden?.panel(knowledgeSearch) || '';
+      const chapters = knowledgeGarden?.cards(knowledgeSearch) || { html: '', count: 0 };
       const rows = data().notes.filter(
         n =>
-          (!knowledgeGarden || knowledgeGarden.matchesNote(n, search)) &&
+          (!knowledgeGarden || knowledgeGarden.matchesNote(n, knowledgeSearch)) &&
           (n.title + ' ' + n.body + ' ' + n.tags + ' ' + n.tcodes + ' ' + n.errors)
             .toLowerCase()
-            .includes(search.toLowerCase()) &&
+            .includes(knowledgeSearch.toLowerCase()) &&
           (!batchA || batchA.matches('notes', n.id))
       );
       const tools = knowledgeTools
@@ -1523,7 +1524,7 @@
             ? '<button type="button" data-kt="handout">Make handout</button>'
             : '')
         : '';
-      const library = `<div class="rv-library-head"><h2>Knowledge</h2><div class="actions">${enhancements?.studyButton() || ''}${tools}${btn('note-edit', '＋ New note', '', 'primary')}</div></div><div class="hub-toolbar"><input id="hubSearch" type="search" value="${esc(search)}" placeholder="Search chapters, SAP fields or notes" aria-label="Search knowledge"></div>${reading?.shelf('knowledge') || ''}${folderPanel}<div class="hub-grid">${chapters.html}${rows.map(n => `<article class="hub-card rv-knowledge-card">${n.tags ? '<span class="hub-kicker">' + esc(n.tags) + '</span>' : ''}<h3 class="hub-sensitive">${esc(n.title)}</h3><p class="hub-sensitive">${esc(n.body.slice(0, 180))}${n.body.length > 180 ? '…' : ''}</p><div class="hub-tags">${n.tcodes ? '<span class="hub-badge">' + esc(n.tcodes) + '</span>' : ''}${n.projectId ? '<span class="hub-meta">' + esc(projectName(n.projectId)) + '</span>' : ''}</div><div class="actions">${btn('note-view', 'Read note', 'data-id="' + esc(n.id) + '"')}${btn('note-edit', 'Edit', 'data-id="' + esc(n.id) + '"', 'small')}</div></article>`).join('')}${rows.length || chapters.html || (!search && knowledgeGarden?.hasChildren()) ? '' : search ? empty('No matching notes', 'Try a different search or open a parent folder.') : empty('No notes in this folder', 'Add a knowledge note or browse a different folder.', btn('note-edit', 'New note'))}</div>`;
+      const library = `<div class="rv-library-head"><h2>Knowledge</h2><div class="actions">${enhancements?.studyButton() || ''}${tools}${btn('note-edit', '＋ New note', '', 'primary')}</div></div><div class="hub-toolbar"><input id="hubSearch" type="search" value="${esc(knowledgeSearch)}" placeholder="Search chapters, SAP fields or notes" aria-label="Search knowledge"></div>${reading?.shelf('knowledge') || ''}${folderPanel}<div class="hub-grid">${chapters.html}${rows.map(n => `<article class="hub-card rv-knowledge-card">${n.tags ? '<span class="hub-kicker">' + esc(n.tags) + '</span>' : ''}<h3 class="hub-sensitive">${esc(n.title)}</h3><p class="hub-sensitive">${esc(n.body.slice(0, 180))}${n.body.length > 180 ? '…' : ''}</p><div class="hub-tags">${n.tcodes ? '<span class="hub-badge">' + esc(n.tcodes) + '</span>' : ''}${n.projectId ? '<span class="hub-meta">' + esc(projectName(n.projectId)) + '</span>' : ''}</div><div class="actions">${btn('note-view', 'Read note', 'data-id="' + esc(n.id) + '"')}${btn('note-edit', 'Edit', 'data-id="' + esc(n.id) + '"', 'small')}</div></article>`).join('')}${rows.length || chapters.html || (!knowledgeSearch && knowledgeGarden?.hasChildren()) ? '' : knowledgeSearch ? empty('No matching notes', 'Try a different knowledgeSearch or open a parent folder.') : empty('No notes in this folder', 'Add a knowledge note or browse a different folder.', btn('note-edit', 'New note'))}</div>`;
       return `${mmKnowledge?.tabs() || ''}<section class="hub rv-knowledge">${reading?.layout('knowledge', library) ?? library}</section>`;
     }
     function noteEditor(id = '') {
@@ -1598,9 +1599,11 @@
     }
     function waiting() {
       const rows = data().waiting.filter(w =>
-        (w.title + ' ' + w.person + ' ' + w.notes).toLowerCase().includes(search.toLowerCase())
+        (w.title + ' ' + w.person + ' ' + w.notes)
+          .toLowerCase()
+          .includes(waitingSearch.toLowerCase())
       );
-      return `<section class="hub">${head('KEEP FOLLOW-UPS MOVING', 'Waiting on', 'A clear place for things that need someone else.', btn('waiting-edit', '＋ Add follow-up', '', 'primary'))}<div class="hub-toolbar"><input id="hubSearch" type="search" value="${esc(search)}" placeholder="Search follow-ups or people" aria-label="Search follow-ups"></div><div class="hub-grid">${
+      return `<section class="hub">${head('KEEP FOLLOW-UPS MOVING', 'Waiting on', 'A clear place for things that need someone else.', btn('waiting-edit', '＋ Add follow-up', '', 'primary'))}<div class="hub-toolbar"><input id="hubSearch" type="search" value="${esc(waitingSearch)}" placeholder="Search follow-ups or people" aria-label="Search follow-ups"></div><div class="hub-grid">${
         rows
           .sort(
             (a, b) =>
@@ -3152,7 +3155,6 @@
       $('hubCommandQuery').focus();
     }
     function navigate(t) {
-      search = '';
       viewTab = t;
       a.navigate(t);
     }
@@ -3425,8 +3427,13 @@
       validator: () => validator?.render(),
       snippets: () => library?.render(),
     };
+    const rememberStudioFilters = root.WorkHubFilterMemory?.track(
+      'studio',
+      () => ({ knowledgeSearch, waitingSearch, processArchive, sessionView }),
+      saved => ({ knowledgeSearch, waitingSearch, processArchive, sessionView } = saved)
+    );
     function render(tab) {
-      if (viewTab !== tab) search = '';
+      rememberStudioFilters?.((a.cloud().ready && a.cloud().user?.id) || '');
       viewTab = tab;
       return tab === 'tasks' && board ? taskBoard() : renderers[tab]?.();
     }
@@ -4466,7 +4473,8 @@
       }
       const el = event.target;
       if (el.id === 'hubSearch') {
-        search = el.value;
+        if (viewTab === 'waiting') waitingSearch = el.value;
+        else knowledgeSearch = el.value;
         const start = el.selectionStart;
         a.render();
         const input = $('hubSearch');
@@ -4817,7 +4825,7 @@
       active: () =>
         viewTab === 'knowledge' && featureVisible('knowledge') && !mmKnowledge?.selected(),
       clearSearch: () => {
-        search = '';
+        knowledgeSearch = '';
       },
     });
     knowledgeTools = root.WorkHubKnowledgeTools?.install({

@@ -1085,7 +1085,14 @@
     function workspaceHTML(p, isSaved, isPresent, colors, lanes) {
       return `<div class="ph-canvas-layout"><div class="rehearsal-layout"><section class="rehearsal-stage">${canvasToolbar(p, isSaved, isPresent)}${laneLegend(colors, lanes)}<div class="ph-canvas-shell"><div class="ph-canvas-coordinate" aria-hidden="true"><span>WORKSPACE / ${esc(p.revision || 'LIVE')}</span><span>SHIFT + DRAG TO BOX SELECT · 0 TO FIT</span></div>${graph(p, colors)}${!isPresent ? palette() + linkTools(p) : ''}<aside class="ph-inspector-drawer"${panelOpen ? '' : ' hidden'} aria-label="Step details"><header><div><span>INSPECTOR</span><strong>Step details</strong></div>${button('close-details', '✕', 'aria-label="Close step details"')}</header><div id="rehearsalInspector" class="rehearsal-inspector"></div></aside>${playbackDock()}<div class="ph-canvas-corner" aria-hidden="true">${p.steps.length} NODES <span>·</span> ${p.steps.reduce((n, step) => n + E.connections(step).length, 0)} CONNECTIONS</div></div><details class="ph-values-panel" data-ph-panel="values"><summary>Sample values <span>Inspect the running data</span></summary><div class="rehearsal-values"><div class="rehearsal-values-title"><strong>Sample values</strong><span>Changes follow your definitions</span></div><div id="rehearsalValues"></div></div></details></section></div></div>`;
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'process-hub',
+      () => ({ archived }),
+      saved => ({ archived } = saved)
+    );
     function render() {
+      resetOwner();
+      rememberFilters?.(owner);
       rememberView();
       captureDraftFields();
       const oldForm = $('rehearsalStepForm'),

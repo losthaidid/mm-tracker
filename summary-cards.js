@@ -232,7 +232,13 @@
         selected.size === chosen().length
       );
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'summary-cards',
+      () => ({ query, type }),
+      saved => ({ query, type } = saved)
+    );
     function paintList() {
+      rememberFilters?.(owner);
       const list = document.getElementById('scRecords');
       if (!list) return;
       const rows = all().filter(
@@ -272,17 +278,18 @@
         return a.tell('Turn off Privacy mode before preparing a shareable card.', true);
       revoke();
       selected = new Set();
-      query = type = '';
+      if (rememberFilters) rememberFilters(owner);
+      else query = type = '';
       source = JSON.stringify(all());
       a.openModal(
         'Shareable summary card',
-        `<section id="scWorkspace"><header class="sc-intro"><span class="hub-kicker">A SMALL STORY OF YOUR WORK</span><h3>Make progress worth sharing.</h3><p>Choose up to six records. Review the image, then download it. Nothing is sent automatically.</p></header><div class="sc-layout"><div class="sc-controls"><label>Card title<input id="scTitle" maxlength="90" value="A moment of progress"></label><div class="form-grid"><label>Layout<select id="scLayout"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label><label>Style<select id="scStyle"><option value="dark">Evening</option><option value="light">Daylight</option></select></label><label>Image format<select id="scFormat"><option value="png">PNG · crisp text</option><option value="jpg">JPG · smaller file</option></select></label></div><label class="check-label"><input type="checkbox" id="scDetails" checked>Include descriptions / next milestone</label><label class="check-label"><input type="checkbox" id="scOwners">Include PIC / owner</label><label>Find records<input id="scSearch" type="search" placeholder="Title, status or description"></label><label>Record type<select id="scType"><option value="">All available types</option>${[
+        `<section id="scWorkspace"><header class="sc-intro"><span class="hub-kicker">A SMALL STORY OF YOUR WORK</span><h3>Make progress worth sharing.</h3><p>Choose up to six records. Review the image, then download it. Nothing is sent automatically.</p></header><div class="sc-layout"><div class="sc-controls"><label>Card title<input id="scTitle" maxlength="90" value="A moment of progress"></label><div class="form-grid"><label>Layout<select id="scLayout"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label><label>Style<select id="scStyle"><option value="dark">Evening</option><option value="light">Daylight</option></select></label><label>Image format<select id="scFormat"><option value="png">PNG · crisp text</option><option value="jpg">JPG · smaller file</option></select></label></div><label class="check-label"><input type="checkbox" id="scDetails" checked>Include descriptions / next milestone</label><label class="check-label"><input type="checkbox" id="scOwners">Include PIC / owner</label><label>Find records<input id="scSearch" type="search" value="${esc(query)}" placeholder="Title, status or description"></label><label>Record type<select id="scType"><option value="">All available types</option>${[
           ['tickets', 'Tickets'],
           ['tasks', 'Tasks'],
           ['specs', 'Projects'],
         ]
           .filter(([f]) => a.can(f, 'view') && a.can(f, 'export'))
-          .map(([f, l]) => `<option value="${f}">${l}</option>`)
+          .map(([f, l]) => `<option value="${f}"${f === type ? ' selected' : ''}>${l}</option>`)
           .join(
             ''
           )}</select></label><div class="flex-title"><span id="scCount" role="status"></span><button type="button" data-sc="clear">Uncheck all</button></div><div id="scRecords"></div></div><div class="sc-preview-panel"><div id="scPreview"><p>Your selected records will appear here.</p></div><p id="scStatus" role="status">Only selected records are exported. Long text is excerpted on the image.</p><div class="actions"><button type="button" class="primary" data-sc="preview">Generate preview</button><button type="button" data-sc="download" disabled>Download image</button></div></div></div></section>`
@@ -376,6 +383,7 @@
         }
         owner = next;
       }
+      rememberFilters?.(owner);
       if (document.getElementById('scWorkspace') && source !== JSON.stringify(all())) {
         revoke();
         selected = new Set([...selected].filter(k => all().some(r => r.key === k)));

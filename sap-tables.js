@@ -58,6 +58,11 @@
     const tableByCode = code => E.editableRow(state(), code);
     const contextMatches = () => owner === a.owner() && generation === a.generation();
 
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'sap-tables',
+      () => ({ filters }),
+      saved => ({ filters } = saved)
+    );
     function sync() {
       const nextOwner = a.ready() ? a.owner() : '';
       const epoch = a.generation();
@@ -67,6 +72,7 @@
         filters = activeFilters();
         trail = [];
       }
+      rememberFilters?.(owner, '', generation);
       const room = $('sapTableDetail');
       const form = $('sapTableEditor');
       if (
@@ -161,6 +167,7 @@
     }
 
     function paintResults() {
+      rememberFilters?.(owner, '', generation);
       const holder = $('sapTableResults');
       if (!holder) return;
       const rows = E.query(state(), filters);

@@ -67,6 +67,11 @@
       separator = 'semicolon',
       undo = null;
     const company = () => data().companies.find(c => c.id === selected);
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'recipients',
+      () => ({ companyQuery, contactQuery, role }),
+      saved => ({ companyQuery, contactQuery, role } = saved)
+    );
     function sync() {
       const next = a.ready() ? a.owner() : '';
       if (next !== owner) {
@@ -77,6 +82,7 @@
         separator = 'semicolon';
         undo = null;
       }
+      rememberFilters?.(owner);
     }
     function ready() {
       sync();
@@ -730,9 +736,11 @@
       const el = event.target;
       if (el.id === 'recipientCompanySearch') {
         companyQuery = el.value;
+        rememberFilters?.(owner);
         $('recipientCompanies').innerHTML = companyRows();
       } else if (el.id === 'recipientContactSearch') {
         contactQuery = el.value;
+        rememberFilters?.(owner);
         $('recipientContacts').innerHTML = contactRows();
       } else if (el.form?.id === 'recipientBulkForm' && el.name === 'emails') {
         try {

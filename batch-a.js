@@ -95,6 +95,11 @@
       locationStart = '',
       locationEnd = '',
       undo = null;
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'work-context',
+      () => ({ filters, glossaryQuery }),
+      saved => ({ filters, glossaryQuery } = saved)
+    );
     function sync() {
       const next = a.owner?.() || '';
       if (next !== owner) {
@@ -105,6 +110,7 @@
         undo = null;
         $('batchUndo')?.remove();
       }
+      rememberFilters?.(owner);
       return next;
     }
     function ready() {
@@ -1509,6 +1515,7 @@
     document.addEventListener('input', event => {
       if (event.target.id !== 'batchGlossarySearch') return;
       glossaryQuery = event.target.value;
+      rememberFilters?.(owner);
       const q = glossaryQuery.toLowerCase();
       $('batchGlossaryResults').innerHTML = glossaryRows(
         data().glossary.filter(g =>

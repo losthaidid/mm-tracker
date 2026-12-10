@@ -245,6 +245,11 @@
       token = () => (a.ready() ? JSON.stringify([a.owner(), a.generation()]) : '');
     const can = (op = 'view') => !!token() && a.can('knowledge', op);
     const active = () => a.active() && can();
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'knowledge',
+      () => ({ level, area }),
+      saved => ({ level, area } = saved)
+    );
     function sync() {
       const next = token();
       if (next !== identity) {
@@ -253,6 +258,7 @@
         identity = next;
         editor = null;
       }
+      rememberFilters?.(next ? a.owner() : '', '', a.generation());
       if (current && !folders(h()).some(f => f.id === current)) current = '';
       const modal = document.querySelector('#modal[open] [data-kg-session]');
       if (

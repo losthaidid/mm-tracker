@@ -92,6 +92,11 @@
     const canDelete = () => a.can('notes', 'delete');
     const canSelect = () => (filter === 'trash' ? canDelete() : a.can('notes', 'edit'));
     const matchingNotes = () => E.find(a.state(), { query, notebookId, filter, sort });
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'notes',
+      () => ({ query, notebookId, filter, sort }),
+      saved => ({ query, notebookId, filter, sort } = saved)
+    );
     function sync() {
       const next = allowed() ? a.owner() : '';
       if (next !== owner) {
@@ -107,6 +112,7 @@
         selecting = false;
         selectedNotes.clear();
       }
+      rememberFilters?.(owner);
       return !!owner;
     }
     function guard() {
@@ -308,6 +314,7 @@
       );
     }
     function paintList(force = false) {
+      rememberFilters?.(owner);
       const page = document.querySelector('.nt-workspace');
       if (!page || page.dataset.ntOwner !== owner || !allowed()) return;
       if (notebookId && !store().notebooks.some(b => b.id === notebookId)) notebookId = '';

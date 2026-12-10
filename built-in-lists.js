@@ -186,7 +186,16 @@
       '</div></div><div class="bl-footer"><span>Save applies all your list edits together.</span><div class="actions"><button type="button" data-action="cancel">Cancel</button><button class="primary" type="submit">Save all lists</button></div></div></form>'
     );
   }
+  let search = '';
+  let rememberSearch;
   function mount(form) {
+    rememberSearch ??= root.WorkHubFilterMemory?.track(
+      'built-in-lists',
+      () => ({ search }),
+      saved => (search = saved.search)
+    );
+    rememberSearch?.();
+    const searchInput = form.querySelector('#blSearch');
     const tabs = [...form.querySelectorAll('[data-list-tab]')];
     function select(index, focus = false) {
       for (const tab of tabs) {
@@ -224,10 +233,8 @@
       const tab = event.target.closest('[data-list-tab]');
       if (tab) select(tab.dataset.listTab);
     });
-    form.addEventListener('input', event => {
-      if (event.target.matches('[data-list-input]')) preview(event.target);
-      if (event.target.id !== 'blSearch') return;
-      const query = event.target.value.trim().toLocaleLowerCase();
+    function applySearch() {
+      const query = searchInput.value.trim().toLocaleLowerCase();
       tabs.forEach(
         tab => (tab.hidden = !tab.dataset.listSearch.toLocaleLowerCase().includes(query))
       );
@@ -244,6 +251,17 @@
       form.querySelector('#blNoResults').hidden = !!visible.length;
       if (visible.length && !visible.some(tab => tab.getAttribute('aria-selected') === 'true'))
         select(visible[0].dataset.listTab);
+    }
+    if (searchInput) {
+      searchInput.value = search;
+      applySearch();
+    }
+    form.addEventListener('input', event => {
+      if (event.target.matches('[data-list-input]')) preview(event.target);
+      if (event.target !== searchInput) return;
+      search = searchInput.value;
+      rememberSearch?.();
+      applySearch();
     });
     form.addEventListener('keydown', event => {
       const tab = event.target.closest('[data-list-tab]');

@@ -7,8 +7,14 @@
     const guard=expected=>{if(!a.ready()||!a.owner()||(expected&&expected!==a.owner()))throw Error('Sign in and reopen the T-code library.');};
     const button=(action,label,attrs='',cls='small')=>`<button type="button" class="${cls}" data-tcodes="${action}" ${attrs}>${label}</button>`;
     function resetOwner() {if(owner!==a.owner()){owner=a.owner();filters={query:'',system:'',category:'',favorite:false,archived:false};}}
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'sap-tcodes',
+      () => ({ filters }),
+      saved => ({ filters } = saved)
+    );
     function render() {
       resetOwner();
+      rememberFilters?.(a.ready() ? owner : '');
       const rows=E.query(a.state(),filters),categories=[...new Set(a.state().workhub.tcodes.records.map(r=>r.category))].sort(),groups=[...new Set(rows.map(r=>r.category))];
       return `<section id="sapTcodesRoot" class="tcodes-workspace" data-owner="${esc(owner)}"><div class="tcodes-hero"><div><span class="hub-kicker">YOUR SAP MM REFERENCE DESK</span><h2>SAP T-code library</h2><p>Find the right transaction. Keep the notes that matter to you.</p></div>${button('add','＋ Add T-code','','primary')}</div><div class="tcodes-tools"><label>Search<input id="tcodesSearch" type="search" value="${esc(filters.query)}" placeholder="Code, purpose, area or your notes"></label><label>System<select id="tcodesSystem"><option value="">ECC + S/4HANA</option><option value="ECC"${filters.system==='ECC'?' selected':''}>ECC</option><option value="S4"${filters.system==='S4'?' selected':''}>S/4HANA</option></select></label><label>Group<select id="tcodesCategory"><option value="">All groups</option>${categories.map(c=>`<option${filters.category===c?' selected':''}>${esc(c)}</option>`).join('')}</select></label><label class="check-label"><input id="tcodesFavorites" type="checkbox"${filters.favorite?' checked':''}>Favourites</label><label class="check-label"><input id="tcodesArchived" type="checkbox"${filters.archived?' checked':''}>Archived</label></div><p class="tcodes-scope">${rows.length} entries · Starter reference checked 21 Oct 2026. S/4HANA guidance targets on-premise/private edition; availability depends on release, configuration and authorization. Public Cloud access differs.</p>${groups.map(category=>`<section class="tcodes-group"><div class="tcodes-group-heading"><h3>${esc(category)}</h3><span>${rows.filter(r=>r.category===category).length}</span></div><div class="tcodes-grid">${rows.filter(r=>r.category===category).map(card).join('')}</div></section>`).join('')||'<div class="tcodes-empty"><h3>No matching T-codes</h3><p>Change the filters or add your own entry.</p></div>'}</section>`;
     }

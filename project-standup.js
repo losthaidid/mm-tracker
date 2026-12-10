@@ -170,6 +170,7 @@
     }
     function applySearch(report) {
       searchQuery = report.querySelector('#standupSearch').value;
+      rememberFilters?.(owner, projectId);
       const terms = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean),
         active = !!terms.length,
         id = report.dataset.project,
@@ -230,14 +231,20 @@
         })
         .join('');
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'daily-standup',
+      () => ({ searchQuery }),
+      saved => ({ searchQuery } = saved)
+    );
     function open(id, itemId = '', retainSearch = false) {
       guard(a.owner());
       const currentReport = document.querySelector('.standup-report'),
         keep = retainSearch && owner === a.owner() && projectId === id && currentReport,
         opened = keep ? openRows(currentReport) : new Set();
-      if (!keep) searchQuery = '';
+      if (!keep && !rememberFilters) searchQuery = '';
       if (itemId) opened.add('item:' + itemId);
       owner = a.owner();
+      rememberFilters?.(a.owner(), id);
       projectId = id;
       a.openModal('Daily stand-up', body(id));
       const report = document.querySelector('.standup-report');
@@ -338,6 +345,7 @@
           focused = document.activeElement === input,
           selection = [input.selectionStart, input.selectionEnd];
         searchQuery = input.value;
+        rememberFilters?.(owner, projectId);
         report.outerHTML = body(report.dataset.project);
         const updated = document.querySelector('.standup-report');
         for (const row of reportRows(updated)) row.open = opened.has(row.dataset.reportRow);

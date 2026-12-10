@@ -137,6 +137,11 @@
     const study = () => a.state().workhub.tcodes.learning || { exercises: true, fields: {} };
     const fieldKey = f => tx + '/' + f.id;
     const observation = f => study().fields[fieldKey(f)] || {};
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'purchasing-guide',
+      () => ({ doc, tx, query }),
+      saved => ({ doc, tx, query } = saved)
+    );
     function sync() {
       const val = key();
       if (val !== identity) {
@@ -148,6 +153,7 @@
         editor = null;
         identity = val;
       }
+      rememberFilters?.(a.ready() ? a.owner() : '', '', identity);
       const form = document.getElementById('pugFinding');
       if (form && (!active() || !open || form.dataset.session !== val || !allowed('edit')))
         a.closeModal();
@@ -169,6 +175,7 @@
       s.fields[k] = { ...s.fields[k], ...patch };
     }
     function refresh() {
+      rememberFilters?.(a.ready() ? a.owner() : '', '', identity);
       const app = document.getElementById('pugGuide');
       if (app && active() && open) app.outerHTML = view();
     }
@@ -389,6 +396,7 @@
     document.addEventListener('input', e => {
       if (e.target.id === 'pugSearch' && active() && open) {
         query = e.target.value;
+        rememberFilters?.(a.owner(), '', identity);
         document.getElementById('pugResults').innerHTML = searchResults();
       }
     });

@@ -1201,8 +1201,82 @@ function notice() {
   $('backupButton').disabled = corrupt;
 }
 
+const filterMemory = window.WorkHubFilterMemory;
+const rememberWorkspaceFilters = filterMemory?.track(
+  'workspace',
+  () => ({
+    filterState,
+    progressQuery,
+    progressFilter,
+    tasksQuery,
+    taskView,
+    taskPriority,
+    taskSort,
+    scheduleLayout,
+    scheduleDay,
+  }),
+  saved => {
+    filterState = { query: '', status: 'Pending', object: '', priority: '', ...saved.filterState };
+    ({
+      progressQuery,
+      progressFilter,
+      tasksQuery,
+      taskView,
+      taskPriority,
+      taskSort,
+      scheduleLayout,
+      scheduleDay,
+    } = saved);
+  }
+);
+const rememberProjectFilters = filterMemory?.track(
+  'project',
+  () => ({
+    specQuery,
+    specFilter,
+    itemCompanyId,
+    governanceQuery,
+    governanceCompanyId,
+    gatePhaseFilter,
+    gateCompanyFilter,
+    gateStatusFilter,
+    gateQuery,
+    feedbackPhase,
+    feedbackCompany,
+    feedbackStatus,
+    feedbackQuery,
+    feedbackView,
+    feedbackOverdueOnly,
+    feedbackLinkedGateId,
+  }),
+  saved => {
+    ({
+      specQuery,
+      specFilter,
+      itemCompanyId,
+      governanceQuery,
+      governanceCompanyId,
+      gatePhaseFilter,
+      gateCompanyFilter,
+      gateStatusFilter,
+      gateQuery,
+      feedbackPhase,
+      feedbackCompany,
+      feedbackStatus,
+      feedbackQuery,
+      feedbackView,
+      feedbackOverdueOnly,
+      feedbackLinkedGateId,
+    } = saved);
+  }
+);
+
 /** Choose the current screen, refresh its markup and then let feature modules decorate it. Rendering is not a save. */
 function render() {
+  const filterOwner = CLOUD_MODE ? (cloud.ready && cloud.user?.id) || '' : 'local';
+  filterMemory?.account(filterOwner);
+  rememberWorkspaceFilters?.(filterOwner);
+  rememberProjectFilters?.(filterOwner, state.activeProjectId || '');
   window.WorkHubDialogs.sync();
   window.WorkHubTaskWorkspace.syncAccount(cloud.user?.id || '', cloud.generation);
   // A design-only save updates the shell while keeping open editors and working data intact.

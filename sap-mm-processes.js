@@ -1235,7 +1235,13 @@
           : '')
       );
     }
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'sap-mm-scenarios',
+      () => ({ group, query }),
+      saved => ({ group, query } = saved)
+    );
     function update() {
+      rememberFilters?.(a.owner());
       $('mmprocCount').textContent = results().length + ' scenarios';
       $('mmprocResults').innerHTML = cards();
     }
@@ -1293,6 +1299,7 @@
         reload();
       },
       render() {
+        rememberFilters?.(a.owner());
         reload();
         return `<section class="mmk-workspace sapt-workspace" data-access-feature="knowledge"><header class="mmk-hero sapt-hero"><div><h2>SAP MM Scenarios</h2><p>Follow each process step and open its purchasing, material, and accounting documents.</p></div></header><div class="mmk-controls"><label>Search scenarios<input id="mmprocQuery" value="${esc(query)}" maxlength="200" placeholder="Try MI07, 201, or intercompany return" type="search"></label><label>Process area<select id="mmprocGroup">${option('', 'All process areas', group)}${Object.entries(
           groupLabels

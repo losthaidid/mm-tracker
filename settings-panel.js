@@ -350,7 +350,15 @@
       if (source) source.classList.add('settings-source');
     }
     /** Filter and count visible actions; search/navigation must not mutate account records. */
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'settings',
+      () => ({ query }),
+      saved => ({ query } = saved)
+    );
     function paint() {
+      rememberFilters?.(owner);
+      const searchInput = $('settingsSearch');
+      if (searchInput && searchInput.value !== query) searchInput.value = query;
       const tokens = words(query),
         searching = !!tokens.length,
         counts = Object.fromEntries(GROUPS.map(g => [g.id, 0]));

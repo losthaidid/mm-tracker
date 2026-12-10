@@ -393,7 +393,13 @@
         .join('');
     }
     const count = results => results.length + (results.length === 1 ? ' entry' : ' entries');
+    const rememberFilters = root.WorkHubFilterMemory?.track(
+      'sap-account-determination',
+      () => ({ query, kind, category, edition, transaction }),
+      saved => ({ query, kind, category, edition, transaction } = saved)
+    );
     function render() {
+      rememberFilters?.(a.owner());
       const results = find();
       return `<section class="mmk-workspace sapt-workspace" data-access-feature="knowledge">
         <header class="mmk-hero sapt-hero"><div><h2>Transaction Keys &amp; Account Modifiers</h2><p>Follow each transaction/event key and account modifier from the business event to its posting.</p></div><div class="mmk-orbit" aria-hidden="true"><i></i><i></i><i></i></div></header>
@@ -403,6 +409,7 @@
       </section>`;
     }
     function updateResults() {
+      rememberFilters?.(a.owner());
       const results = find();
       $('saptTermResults').hidden = !canListTerms();
       $('saptCount').textContent = count(results);
