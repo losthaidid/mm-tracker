@@ -5,6 +5,7 @@
   const linkHash = '#draw-board-pad';
   const clientTools = [
     ['pen', 'Pen', 'P'],
+    ['arrow', 'Arrow'],
     ['shape', 'Smart Shapes', 'S'],
     ['handwriting', 'Handwriting'],
     ['text', 'Text', 'T'],
@@ -274,7 +275,10 @@
           if (stroke) {
             if (stroke.laser) {
               if (!pad || preview) dot(stroke.points.at(-1));
-            } else E.paint(ctx, { kind: 'stroke', points: stroke.points, ...stroke.style });
+            } else {
+              const object = strokeObject(stroke);
+              if (object) E.paint(ctx, object);
+            }
           }
         });
       }
@@ -386,16 +390,21 @@
         message = value;
         update();
       }
+      function strokeObject(stroke) {
+        return stroke.arrow
+          ? E.arrow(stroke.points[0], stroke.points.at(-1), stroke.style)
+          : { kind: 'stroke', points: stroke.points, ...stroke.style };
+      }
       function transmit(item, force = false) {
         const now = Date.now();
         if (!force && now - lastEvent < 40) return;
         lastEvent = now;
         if (item.laser) sync?.send('laser', item.points.at(-1));
-        else
-          sync?.send('stroke', {
-            id: item.id,
-            object: { kind: 'stroke', points: item.points, ...item.style },
-          });
+        else {
+          const object = strokeObject(item);
+          if (object) sync?.send('stroke', { id: item.id, object });
+          else sync?.send('end');
+        }
       }
       function shareObject(id, object, force = false) {
         const now = Date.now();
@@ -569,10 +578,12 @@
           repaint();
           return;
         }
-        const points = E.simplify(current.points, 0.9 / view.zoom);
-        if (mode === 'handwriting') {
+        if (current.arrow) {
+          const item = strokeObject(current);
+          if (!item || !commit(current.id, item)) sync?.send('end');
+        } else if (mode === 'handwriting') {
           const prior = draft?.paths || [];
-          const paths = [...prior, points];
+          const paths = [...prior, E.simplify(current.points, 0.9 / view.zoom)];
           const id = draft?.id || current.id;
           const style = draft?.style || current.style;
           const ink = { kind: 'ink', paths, ...style };
@@ -584,7 +595,11 @@
           const item =
             mode === 'shape'
               ? E.cleanShape(current.points, current.style)
-              : { kind: 'stroke', points, ...current.style };
+              : {
+                  kind: 'stroke',
+                  points: E.simplify(current.points, 0.9 / view.zoom),
+                  ...current.style,
+                };
           commit(current.id, item);
         }
         update();
@@ -743,6 +758,7 @@
           points: [point],
           style: inkStyle(),
           laser: mode === 'laser',
+          arrow: mode === 'arrow',
         };
         if (stroke.laser) transmit(stroke, true);
         repaint();
@@ -779,6 +795,7 @@
         } else if (stroke) {
           const point = E.world(local, view);
           if (stroke.laser) stroke.points = [point];
+          else if (stroke.arrow) stroke.points[1] = point;
           else if (
             Math.hypot(point[0] - stroke.points.at(-1)[0], point[1] - stroke.points.at(-1)[1]) *
               view.zoom >=
@@ -821,7 +838,10 @@
             { id, point, existing, style: inkStyle() },
             existing?.source ?? existing?.text ?? ''
           );
-        } else endStroke(cancelled);
+        } else {
+          if (stroke?.arrow && !cancelled) stroke.points[1] = E.world(coords(event), view);
+          endStroke(cancelled);
+        }
       }
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
         canvas.addEventListener(type, finish);
@@ -856,9 +876,11 @@
             ? 'Drag to move or resize. Ctrl/Cmd+C copies, Ctrl/Cmd+V pastes, and Delete removes the selection.'
             : mode === 'text'
               ? 'Click the board to add text, or click existing text to edit it.'
-              : pad
-                ? 'Two fingers pan or zoom.'
-                : 'Scroll to zoom. Use Pan to move the view.';
+              : mode === 'arrow'
+                ? 'Drag from the tail to the arrowhead.'
+                : pad
+                  ? 'Two fingers pan or zoom.'
+                  : 'Scroll to zoom. Use Pan to move the view.';
         update();
       }
       function openText(next, value) {

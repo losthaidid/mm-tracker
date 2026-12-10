@@ -97,6 +97,16 @@
     }
     return points.filter((_, i) => keep.has(i));
   }
+  function arrow(tail, tip, style) {
+    const length = distance(tail, tip);
+    if (length < style.size) return null;
+    const headLength = Math.min(length / 3, clamp(length * 0.2, style.size * 3, style.size * 7));
+    const x = ((tip[0] - tail[0]) * headLength) / length;
+    const y = ((tip[1] - tail[1]) * headLength) / length;
+    const wing = side => [round(tip[0] - x + side * y * 0.6), round(tip[1] - y - side * x * 0.6)];
+    // Return to the tip so both the renderer and Process Hub see the same directed line.
+    return { kind: 'line', points: [tail, tip, wing(-1), tip, wing(1), tip], ...style };
+  }
   function cleanShape(points, style) {
     const fallback = { kind: 'stroke', points, ...style };
     const { x, y, w, h } = bounds(points);
@@ -455,6 +465,7 @@
     navigate,
     bounds,
     simplify,
+    arrow,
     cleanShape,
     objectBounds,
     selectionBounds,

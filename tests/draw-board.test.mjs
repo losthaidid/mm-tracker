@@ -46,6 +46,25 @@ test('recognition combines multiple strokes and preserves spacing for printed te
   assert.equal(H.recognize([...h,...i, ...letter('00 09/90 04 99',130)]),'HI K');
 });
 
+test('drag arrows keep the head at the endpoint and select as one board object', () => {
+  const tail = [120, 180];
+  const tip = [20, 80];
+  const arrow = E.arrow(tail, tip, style);
+  assert.ok(E.valid(arrow));
+  assert.deepEqual(arrow.points[0], tail);
+  assert.deepEqual(arrow.points.at(-1), tip);
+  const [firstWing, secondWing] = [arrow.points[2], arrow.points[4]];
+  assert.ok(firstWing[0] + firstWing[1] > tip[0] + tip[1]);
+  assert.ok(secondWing[0] + secondWing[1] > tip[0] + tip[1]);
+  const side = ([x, y]) => x - tip[0] - (y - tip[1]);
+  assert.ok(side(firstWing) * side(secondWing) < 0);
+  assert.equal(E.hitObject(new Map([['arrow', arrow]]), [70, 130], 2), 'arrow');
+  const box = E.selectionBounds(arrow);
+  const moved = E.transform(arrow, box, E.reshape(box, [10, -5], -1));
+  assert.deepEqual(moved.points.at(-1), [30, 75]);
+  assert.equal(E.arrow(tail, tail, style), null);
+});
+
 test('large and tall canvases preserve square geometry and share their center', () => {
   const wide = { width: 1600, height: 750, left: 0, top: 0 };
   const tall = { width: 400, height: 600, left: 12, top: 24 };
