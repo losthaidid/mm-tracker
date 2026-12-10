@@ -38,13 +38,14 @@
         </svg>
       </span>`;
     const logo = launcher.firstElementChild;
-    let session, displayedLogo;
+    let session, displayedLogo, clipboard;
     const allowed = () =>
       adapter.owner() &&
       adapter.can() &&
       adapter.client()?.channel &&
       !doc.body.matches('.hub-private, .hub-present');
     function syncLauncher() {
+      if (clipboard && clipboard.owner !== adapter.owner()) clipboard = null;
       const mark = allowed() && doc.querySelector('#hubHeader .hub-brand-mark');
       const visual = mark
         ? mark.querySelector('[data-ea-icon]') || mark.querySelector('svg')
@@ -109,6 +110,8 @@
             <button type="button" data-db="convert" hidden disabled>Convert to text</button>
             <button type="button" data-db="clear" disabled>Clear screen</button>
             <div class="db-object-tools" data-db-object-tools hidden>
+              <button type="button" data-db="copy-objects" aria-keyshortcuts="Control+C Meta+C">Copy</button>
+              <button type="button" data-db="paste-objects" aria-keyshortcuts="Control+V Meta+V">Paste</button>
               <button type="button" data-db="multi" aria-pressed="false">Multi-select</button>
               <button type="button" data-db="group">Group</button>
               <button type="button" data-db="ungroup">Ungroup</button>
@@ -335,13 +338,16 @@
           );
           const undo = history.at(-1);
           $('[data-db="undo"]').disabled =
-            !state.ready || !undo || (undo.deleted && !!state.pending);
+            !state.ready || !undo || ((undo.deleted || undo.copies) && !!state.pending);
           for (const id of selection) if (!state.objects.has(id)) selection.delete(id);
           const entries = [...selectedItems(state.objects).values()];
           const locked = entries.some(item => item.locked);
           const selectedReady =
             state.ready && !state.pending && !state.clearing && !!entries.length;
           $('[data-db="delete"]').disabled = !selectedReady || locked;
+          $('[data-db="copy-objects"]').disabled = !state.ready || !entries.length;
+          $('[data-db="paste-objects"]').disabled =
+            !state.ready || state.clearing || clipboard?.owner !== owner;
           $('[data-db-object-tools]').hidden = mode !== 'move';
           $('[data-db="lock"]').disabled = !selectedReady;
           $('[data-db="lock"]').textContent =
@@ -443,16 +449,54 @@
         }
         return ok;
       }
+      function canUseSelectionTools() {
+        return active() && !fingers.size && confirmation.hidden && form.hidden;
+      }
+      function copyObjects() {
+        if (!canUseSelectionTools() || mode !== 'move' || !selection.size) return false;
+        const items = new Map([...sync.state().objects].filter(([id]) => selection.has(id)));
+        if (!items.size) return false;
+        clipboard = { owner, items: JSON.parse(JSON.stringify([...items])), pastes: 0 };
+        flash(items.size === 1 ? 'Object copied.' : `${items.size} objects copied.`);
+        return true;
+      }
+      function pasteObjects() {
+        if (!canUseSelectionTools() || clipboard?.owner !== owner) return false;
+        const items = new Map(clipboard.items);
+        const box = extent(items.values(), worldUnit());
+        const offset = (24 * (clipboard.pastes + 1)) / view.zoom;
+        let x = box.x + offset,
+          y = box.y + offset;
+        const [right, bottom] = E.world([E.width, E.height], view);
+        if (x + box.w / 2 < view.x || x + box.w / 2 > right) x = (view.x + right - box.w) / 2;
+        if (y + box.h / 2 < view.y || y + box.h / 2 > bottom) y = (view.y + bottom - box.h) / 2;
+        const groups = new Map();
+        const copies = new Map();
+        for (const item of geometry(items, box, { ...box, x, y }).values()) {
+          if (item.group) {
+            if (!groups.has(item.group)) groups.set(item.group, root.crypto.randomUUID());
+            item.group = groups.get(item.group);
+          }
+          delete item.locked;
+          copies.set(root.crypto.randomUUID(), item);
+        }
+        message = '';
+        if (![...copies.values()].every(E.valid)) {
+          flash('Pan closer to the center of the board and try again.');
+          return true;
+        }
+        if (!sync.addCopies(copies)) return true;
+        clipboard.pastes++;
+        if (mode !== 'move') changeMode('move');
+        selection.clear();
+        for (const id of copies.keys()) selection.add(id);
+        recordEdit({ copies: [...copies.keys()] });
+        canvas.focus({ preventScroll: true });
+        update();
+        return true;
+      }
       function deleteSelection() {
-        if (
-          !active() ||
-          mode !== 'move' ||
-          !selection.size ||
-          fingers.size ||
-          !confirmation.hidden ||
-          !form.hidden
-        )
-          return false;
+        if (!canUseSelectionTools() || mode !== 'move' || !selection.size) return false;
         const items = selectedItems();
         if ([...items.values()].some(item => item.locked)) return false;
         if (items.size === 1) return deleteObject(items.keys().next().value);
@@ -753,7 +797,7 @@
         canvas.dataset.tool = mode;
         canvasHint.textContent =
           mode === 'move'
-            ? 'Drag an object to move it. Use a corner handle to resize or press Delete to remove it.'
+            ? 'Drag to move or resize. Ctrl/Cmd+C copies, Ctrl/Cmd+V pastes, and Delete removes the selection.'
             : mode === 'text'
               ? 'Click the board to add text, or click existing text to edit it.'
               : pad
@@ -850,11 +894,9 @@
       text.addEventListener('compositionend', () => refreshTextPreview());
       dialog.addEventListener('keydown', event => {
         if (
-          event.key !== 'Delete' ||
+          event.defaultPrevented ||
           event.repeat ||
           event.isComposing ||
-          event.ctrlKey ||
-          event.metaKey ||
           event.altKey ||
           event.shiftKey ||
           event.target.closest(
@@ -862,7 +904,14 @@
           )
         )
           return;
-        if (deleteSelection()) event.preventDefault();
+        const key = event.key.toLowerCase();
+        const modifier = event.ctrlKey || event.metaKey;
+        if (
+          (modifier && key === 'c' && copyObjects()) ||
+          (modifier && key === 'v' && pasteObjects()) ||
+          (!modifier && key === 'delete' && deleteSelection())
+        )
+          event.preventDefault();
       });
       canvas.addEventListener('keydown', event => {
         if (
@@ -975,7 +1024,15 @@
           setView(E.navigate(view, center, center, action === 'zoom-in' ? 1.25 : 0.8), true, true);
         } else if (action === 'undo') {
           const edit = history.at(-1);
-          if (edit?.batch) {
+          if (edit?.copies) {
+            const { objects, pending } = sync.state();
+            const copies = edit.copies.filter(id => objects.has(id));
+            if (pending || copies.some(id => objects.get(id).locked)) return;
+            if (!copies.length || (await sync.batch(new Map(copies.map(id => [id, null]))))) {
+              history.pop();
+              update();
+            }
+          } else if (edit?.batch) {
             if (await sync.batch(edit.batch)) {
               history.pop();
               update();
@@ -992,7 +1049,9 @@
             } else if (draft?.id === edit.id) draft = null;
             update();
           }
-        } else if (action === 'multi' || action === 'guides') {
+        } else if (action === 'copy-objects') copyObjects();
+        else if (action === 'paste-objects') pasteObjects();
+        else if (action === 'multi' || action === 'guides') {
           if (action === 'multi') {
             multi = !multi;
             btn.setAttribute('aria-pressed', String(multi));

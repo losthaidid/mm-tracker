@@ -1,6 +1,7 @@
 (function (root) {
   'use strict';
   const E = root.WorkHubDrawEngine;
+  const outboxLimit = 60;
 
   function connect({ client, owner, valid, changed, incoming, joined }) {
     const sender = root.crypto.randomUUID();
@@ -24,7 +25,7 @@
     try {
       for (const [id, data, existing] of JSON.parse(
         root.sessionStorage.getItem(storageKey) || '[]'
-      ).slice(0, 60))
+      ).slice(0, outboxLimit))
         if (E.uuid.test(id) && (data === null || E.valid(data)))
           pending.set(id, { data, existing: existing === true });
     } catch {}
@@ -190,16 +191,40 @@
         (data !== null && !E.valid(data))
       )
         return false;
-      if (!pending.has(id) && pending.size >= 60) {
+      if (!pending.has(id) && pending.size >= outboxLimit) {
         saveProblem = 'Wait for pending edits to sync before drawing more.';
         changed();
         return false;
       }
       pending.set(id, { data, existing: pending.get(id)?.existing ?? existing });
+      flushEdits();
+      return true;
+    }
+    function addCopies(copies) {
+      if (!active() || clearing || revision < 0 || !copies.size) return false;
+      if (copies.size + pending.size > outboxLimit) {
+        saveProblem =
+          copies.size > outboxLimit
+            ? 'Paste up to 60 objects at a time.'
+            : 'Wait for pending edits to sync before pasting.';
+        changed();
+        return false;
+      }
+      const displayed = state().objects;
+      if (displayed.size + copies.size > 600) {
+        saveProblem = 'This board is full. Delete some objects before pasting.';
+        changed();
+        return false;
+      }
+      for (const [id, data] of copies) pending.set(id, { data, existing: false });
+      saveProblem = '';
+      flushEdits();
+      return true;
+    }
+    function flushEdits() {
       store();
       changed();
       void write();
-      return true;
     }
     async function clear(expected) {
       if (!active() || clearing || writing || pending.size || revision < 0) return false;
@@ -306,6 +331,7 @@
     return {
       state,
       edit,
+      addCopies,
       clear,
       batch,
       send,
