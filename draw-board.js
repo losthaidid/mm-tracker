@@ -3,15 +3,27 @@
   const doc = root.document;
   const E = root.WorkHubDrawEngine;
   const linkHash = '#draw-board-pad';
-  const clientTools = Object.entries({
-    pen: 'Pen',
-    shape: 'Smart Shapes',
-    handwriting: 'Handwriting',
-    text: 'Text',
-    laser: 'Laser',
-    move: 'Move',
-    pan: 'Pan',
-  });
+  const clientTools = [
+    ['pen', 'Pen', 'P'],
+    ['shape', 'Smart Shapes', 'S'],
+    ['handwriting', 'Handwriting'],
+    ['text', 'Text', 'T'],
+    ['laser', 'Laser', 'L'],
+    ['move', 'Move', 'M'],
+    ['pan', 'Pan'],
+  ];
+  const toolKeys = new Map(
+    clientTools.filter(([, , key]) => key).map(([mode, , key]) => [key.toLowerCase(), mode])
+  );
+  function sameObject(a, b) {
+    if (!a || !b) return a === b;
+    // The server can return object properties in a different order.
+    const keys = Object.keys(a);
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]))
+    );
+  }
   const palette = [
     ['#172d38', 'Ink'],
     ['#007f79', 'Teal'],
@@ -57,7 +69,7 @@
       launcher.hidden = !visual;
       shortcuts?.sync();
     }
-    launcher.addEventListener('click', () => open(false, launcher));
+    launcher.addEventListener('click', () => open(false, shortcuts?.trigger || launcher));
     doc.body.append(launcher);
     const shortcuts = root.WorkHubDrawLaunchers?.install({
       owner: adapter.owner,
@@ -102,11 +114,12 @@
           </div>
         </section>
         <div class="db-tools" role="toolbar" aria-label="Drawing tools">
-          <div class="db-modes">${clientTools.map(([tool, label]) => `<button type="button" data-db-mode="${tool}" aria-pressed="${tool === 'pen'}">${label}</button>`).join('')}</div>
+          <div class="db-modes">${clientTools.map(([tool, label, key]) => `<button type="button" data-db-mode="${tool}" aria-pressed="${tool === 'pen'}"${key ? ` title="${label} (Ctrl+${key} or ${key})" aria-keyshortcuts="Control+${key} Meta+${key} ${key}"` : ''}>${label}</button>`).join('')}</div>
           <div class="db-options">
             <label>Ink <select data-db-color>${palette.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
             <label>Width <select data-db-size><option value="3">Fine</option><option value="5" selected>Medium</option><option value="9">Bold</option></select></label>
-            <button type="button" data-db="undo" disabled>Undo</button>
+            <button type="button" data-db="undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>
+            <button type="button" data-db="redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z Meta+Y" disabled>Redo</button>
             <button type="button" data-db="convert" hidden disabled>Convert to text</button>
             <button type="button" data-db="clear" disabled>Clear screen</button>
             <div class="db-object-tools" data-db-object-tools hidden>
@@ -161,7 +174,8 @@
       const active = () => session?.dialog === dialog && allowed() && adapter.owner() === owner;
       const fingers = new Map(),
         remote = new Map(),
-        history = [];
+        history = [],
+        redoHistory = [];
       let sync,
         frame = 0,
         mode = 'pen',
@@ -336,9 +350,8 @@
             'is-live',
             state.live && !state.pending && !message && state.message === 'Live sync on'
           );
-          const undo = history.at(-1);
-          $('[data-db="undo"]').disabled =
-            !state.ready || !undo || ((undo.deleted || undo.copies) && !!state.pending);
+          $('[data-db="undo"]').disabled = !canApplyHistory(history.at(-1)?.after, state);
+          $('[data-db="redo"]').disabled = !canApplyHistory(redoHistory.at(-1)?.before, state);
           for (const id of selection) if (!state.objects.has(id)) selection.delete(id);
           const entries = [...selectedItems(state.objects).values()];
           const locked = entries.some(item => item.locked);
@@ -422,17 +435,60 @@
         const before = sync?.state().objects.get(id) || null;
         if ((existing && !before) || !sync?.edit(id, data, !!before)) return false;
         shareObject(id, data, true);
-        recordEdit({ id, before });
+        recordObjectEdit(id, before, data);
         return true;
       }
-      function recordEdit(edit) {
-        history.push(edit);
+      function recordEdit(before, after) {
+        history.push({ before, after });
         if (history.length > 100) history.shift();
+        redoHistory.length = 0;
+      }
+      function recordObjectEdit(id, before, after) {
+        recordEdit(new Map([[id, before]]), new Map([[id, after]]));
+      }
+      function canApplyHistory(expected, state) {
+        if (!expected || !state.ready || state.clearing) return false;
+        return !state.pending || (expected.size === 1 && !!expected.values().next().value);
+      }
+      async function applyHistory(redo) {
+        if (!canUseSelectionTools()) return;
+        const from = redo ? redoHistory : history;
+        const to = redo ? history : redoHistory;
+        const entry = from.at(-1);
+        const expected = redo ? entry?.before : entry?.after;
+        const state = sync.state();
+        if (!canApplyHistory(expected, state)) return;
+        for (const [id, object] of expected) {
+          if (!sameObject(state.objects.get(id) || null, object)) {
+            from.pop();
+            flash('This edit is no longer available because the board changed.');
+            return;
+          }
+        }
+        const changes = redo ? entry.after : entry.before;
+        const [id, object] = changes.entries().next().value;
+        message = '';
+        const applied =
+          changes.size === 1
+            ? sync.edit(id, object, !!expected.get(id))
+            : expected.values().next().value === null
+              ? sync.addObjects(changes, true)
+              : await sync.batch(changes, state.revision);
+        if (!applied || !active() || from.at(-1) !== entry) return;
+        from.pop();
+        to.push(entry);
+        for (const [id, object] of changes) {
+          if (object?.kind === 'ink' && mode === 'handwriting') {
+            const { paths, color, size } = object;
+            draft = { id, paths, style: { color, size } };
+          } else if (draft?.id === id) draft = null;
+        }
+        update();
       }
       function deleteObject(id) {
         const before = sync.state().objects.get(id);
         if (!before || before.locked || !sync.edit(id, null, true)) return false;
-        recordEdit({ id, before, deleted: true });
+        recordObjectEdit(id, before, null);
         if (draft?.id === id) draft = null;
         update();
         return true;
@@ -444,7 +500,7 @@
       ) {
         const ok = await sync.batch(edits, expected);
         if (ok && active()) {
-          recordEdit({ batch: before });
+          recordEdit(before, edits);
           update();
         }
         return ok;
@@ -485,12 +541,12 @@
           flash('Pan closer to the center of the board and try again.');
           return true;
         }
-        if (!sync.addCopies(copies)) return true;
+        if (!sync.addObjects(copies)) return true;
         clipboard.pastes++;
         if (mode !== 'move') changeMode('move');
         selection.clear();
         for (const id of copies.keys()) selection.add(id);
-        recordEdit({ copies: [...copies.keys()] });
+        recordEdit(new Map([...copies.keys()].map(id => [id, null])), copies);
         canvas.focus({ preventScroll: true });
         update();
         return true;
@@ -498,10 +554,10 @@
       function deleteSelection() {
         if (!canUseSelectionTools() || mode !== 'move' || !selection.size) return false;
         const items = selectedItems();
-        if ([...items.values()].some(item => item.locked)) return false;
+        if (!items.size || [...items.values()].some(item => item.locked)) return false;
         if (items.size === 1) return deleteObject(items.keys().next().value);
         // Remove through the batch RPC so a changed revision cannot partially delete a group.
-        void sync.batch(new Map([...items.keys()].map(id => [id, null])));
+        void changeObjects(new Map([...items.keys()].map(id => [id, null])), items);
         return true;
       }
       function endStroke(cancel = false) {
@@ -834,6 +890,7 @@
         fingers.clear();
         remote.clear();
         history.length = 0;
+        redoHistory.length = 0;
         draft = null;
         selection.clear();
         textPoint = null;
@@ -895,10 +952,9 @@
       dialog.addEventListener('keydown', event => {
         if (
           event.defaultPrevented ||
-          event.repeat ||
           event.isComposing ||
           event.altKey ||
-          event.shiftKey ||
+          !canUseSelectionTools() ||
           event.target.closest(
             'input, select, textarea, [contenteditable]:not([contenteditable="false"])'
           )
@@ -906,6 +962,21 @@
           return;
         const key = event.key.toLowerCase();
         const modifier = event.ctrlKey || event.metaKey;
+        const tool = !event.shiftKey && toolKeys.get(key);
+        if (tool) {
+          event.preventDefault();
+          if (!event.repeat) {
+            changeMode(tool);
+            canvas.focus({ preventScroll: true });
+          }
+          return;
+        }
+        if (modifier && (key === 'z' || (key === 'y' && !event.shiftKey))) {
+          event.preventDefault();
+          if (!event.repeat) void applyHistory(key === 'y' || event.shiftKey);
+          return;
+        }
+        if (event.repeat || event.shiftKey) return;
         if (
           (modifier && key === 'c' && copyObjects()) ||
           (modifier && key === 'v' && pasteObjects()) ||
@@ -1022,33 +1093,9 @@
         else if (action === 'zoom-in' || action === 'zoom-out') {
           const center = [E.width / 2, E.height / 2];
           setView(E.navigate(view, center, center, action === 'zoom-in' ? 1.25 : 0.8), true, true);
-        } else if (action === 'undo') {
-          const edit = history.at(-1);
-          if (edit?.copies) {
-            const { objects, pending } = sync.state();
-            const copies = edit.copies.filter(id => objects.has(id));
-            if (pending || copies.some(id => objects.get(id).locked)) return;
-            if (!copies.length || (await sync.batch(new Map(copies.map(id => [id, null]))))) {
-              history.pop();
-              update();
-            }
-          } else if (edit?.batch) {
-            if (await sync.batch(edit.batch)) {
-              history.pop();
-              update();
-            }
-          } else if (
-            edit &&
-            !sync.state().objects.get(edit.id)?.locked &&
-            sync.edit(edit.id, edit.before, !edit.deleted)
-          ) {
-            history.pop();
-            if (edit.before?.kind === 'ink' && mode === 'handwriting') {
-              const { paths, color, size } = edit.before;
-              draft = { id: edit.id, paths, style: { color, size } };
-            } else if (draft?.id === edit.id) draft = null;
-            update();
-          }
+        } else if (action === 'undo' || action === 'redo') {
+          canvas.focus({ preventScroll: true });
+          void applyHistory(action === 'redo');
         } else if (action === 'copy-objects') copyObjects();
         else if (action === 'paste-objects') pasteObjects();
         else if (action === 'multi' || action === 'guides') {
@@ -1072,6 +1119,7 @@
               return [id, next];
             })
           );
+          canvas.focus({ preventScroll: true });
           if (await changeObjects(edits, items))
             flash(
               action === 'lock'
@@ -1093,6 +1141,7 @@
           }
         } else if (action === 'convert') void convert();
         else if (action === 'delete') {
+          canvas.focus({ preventScroll: true });
           deleteSelection();
         } else if (action === 'delete-text') {
           if (editor?.existing && deleteObject(editor.id)) dismissText(true);
@@ -1159,7 +1208,8 @@
     function sync() {
       syncLauncher();
       if (session && (!allowed() || adapter.owner() !== session.owner)) close(false);
-      if (!session && allowed() && root.location.hash === linkHash) open(true, launcher);
+      if (!session && allowed() && root.location.hash === linkHash)
+        open(true, shortcuts?.trigger || launcher);
     }
     root.addEventListener('hashchange', sync);
     root.addEventListener('pagehide', () => close(false));

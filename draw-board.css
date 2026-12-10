@@ -1,8 +1,13 @@
-#drawBoardLauncher {
+.db-floating-dock {
   position: fixed;
   right: max(16px, env(safe-area-inset-right));
   bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 70;
+  width: 56px;
+  height: 56px;
+}
+#drawBoardLauncher,
+.db-dock-trigger {
   display: grid;
   place-items: center;
   box-sizing: border-box;
@@ -25,14 +30,47 @@
   cursor: pointer;
 }
 #drawBoardLauncher:hover,
-#drawBoardLauncher:focus-visible {
+#drawBoardLauncher:focus-visible,
+.db-dock-trigger:hover,
+.db-dock-trigger:focus-visible {
   outline: 2px solid var(--hub-accent);
   outline-offset: 3px;
 }
+.db-floating-dock[hidden],
+.db-shortcut-panel[hidden],
 #drawBoardLauncher[hidden],
-html[data-workhub-startup] #drawBoardLauncher,
-body:is(.hub-private, .hub-present) #drawBoardLauncher {
+.db-floating-dock button[hidden],
+html[data-workhub-startup] .db-floating-dock,
+body:is(.hub-private, .hub-present) .db-floating-dock {
   display: none;
+}
+.db-dock-trigger {
+  position: relative;
+  z-index: 1;
+  touch-action: none;
+  cursor: grab;
+}
+.db-dock-trigger:active {
+  cursor: grabbing;
+}
+.db-dock-trigger svg {
+  width: 25px;
+  height: 25px;
+  fill: currentColor;
+}
+.db-shortcut-panel {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 6px;
+  width: max-content;
+  padding: 6px;
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--hub-border);
+  border-radius: 18px;
+  background: var(--hub-surface);
+  box-shadow: 0 5px 20px #10284140;
 }
 .db-launcher-logo {
   position: relative;
@@ -81,7 +119,7 @@ body:is(.hub-private, .hub-present) #drawBoardLauncher {
   height: 14px;
 }
 @media (max-width: 480px) {
-  body[data-hub-design='canvas'] #drawBoardLauncher {
+  body[data-hub-design='canvas'] .db-floating-dock {
     bottom: calc(72px + max(16px, env(safe-area-inset-bottom)));
   }
 }
@@ -340,12 +378,15 @@ body:is(.hub-private, .hub-present) #drawBoardLauncher {
   .draw-board-dialog .db-options {
     display: grid;
     width: 100%;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr) repeat(3, auto);
   }
   .draw-board-dialog .db-options [data-db='convert'] {
     grid-column: 1 / -1;
     grid-row: 2;
     justify-self: start;
+  }
+  .draw-board-dialog .db-object-tools {
+    grid-column: 1 / -1;
   }
   .draw-board-dialog .db-options select {
     padding: 4px 2px;
@@ -358,15 +399,7 @@ body:is(.hub-private, .hub-present) #drawBoardLauncher {
   }
 }
 
-#drawBoardLauncher,
 .db-floating-shortcut {
-  touch-action: none;
-}
-.db-floating-shortcut {
-  position: fixed;
-  z-index: 70;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: calc(var(--launcher-index) * 64px + max(16px, env(safe-area-inset-bottom)));
   display: grid;
   place-items: center;
   width: 56px;
@@ -390,15 +423,6 @@ body:is(.hub-private, .hub-present) #drawBoardLauncher {
   stroke: currentColor;
   fill: none;
   stroke-width: 1.8;
-}
-.db-floating-shortcut[hidden],
-html[data-workhub-startup] .db-floating-shortcut {
-  display: none;
-}
-@media (max-width: 480px) {
-  body[data-hub-design='canvas'] .db-floating-shortcut {
-    bottom: calc(72px + var(--launcher-index) * 64px + max(16px, env(safe-area-inset-bottom)));
-  }
 }
 .db-object-tools {
   display: flex;

@@ -2,6 +2,7 @@
   'use strict';
   const E = root.WorkHubDrawEngine;
   const outboxLimit = 60;
+  const boardLimit = 600;
 
   function connect({ client, owner, valid, changed, incoming, joined }) {
     const sender = root.crypto.randomUUID();
@@ -25,7 +26,7 @@
     try {
       for (const [id, data, existing] of JSON.parse(
         root.sessionStorage.getItem(storageKey) || '[]'
-      ).slice(0, outboxLimit))
+      ).slice(0, boardLimit))
         if (E.uuid.test(id) && (data === null || E.valid(data)))
           pending.set(id, { data, existing: existing === true });
     } catch {}
@@ -200,23 +201,24 @@
       flushEdits();
       return true;
     }
-    function addCopies(copies) {
-      if (!active() || clearing || revision < 0 || !copies.size) return false;
-      if (copies.size + pending.size > outboxLimit) {
+    function addObjects(additions, restoring = false) {
+      if (!active() || clearing || revision < 0 || !additions.size) return false;
+      const limit = restoring ? boardLimit : outboxLimit;
+      if (additions.size + pending.size > limit) {
         saveProblem =
-          copies.size > outboxLimit
+          !restoring && additions.size > limit
             ? 'Paste up to 60 objects at a time.'
-            : 'Wait for pending edits to sync before pasting.';
+            : 'Wait for pending edits to sync before adding more objects.';
         changed();
         return false;
       }
       const displayed = state().objects;
-      if (displayed.size + copies.size > 600) {
-        saveProblem = 'This board is full. Delete some objects before pasting.';
+      if (displayed.size + additions.size > boardLimit) {
+        saveProblem = 'This board is full. Delete some objects before adding more.';
         changed();
         return false;
       }
-      for (const [id, data] of copies) pending.set(id, { data, existing: false });
+      for (const [id, data] of additions) pending.set(id, { data, existing: false });
       saveProblem = '';
       flushEdits();
       return true;
@@ -331,7 +333,7 @@
     return {
       state,
       edit,
-      addCopies,
+      addObjects,
       clear,
       batch,
       send,

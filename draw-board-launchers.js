@@ -1,4 +1,4 @@
-/** Floating shortcuts share drag behavior and keep independent positions per account/device. */
+/** The WorkHub shortcuts share one draggable launcher. */
 (function (root) {
   'use strict';
   const blockerSelector =
@@ -58,71 +58,72 @@
     return nearest;
   }
 
-  function resolvePosition(bounds, rect, point, neighbors, blockers) {
-    const obstacles = [...neighbors, ...blockers];
-    return (
-      nearestSpace(bounds, rect, point, obstacles, 8) ||
-      nearestSpace(bounds, rect, point, obstacles, 0) ||
-      nearestSpace(bounds, rect, point, neighbors, 8) ||
-      nearestSpace(bounds, rect, point, neighbors, 0) ||
-      point
-    );
-  }
-
-  function launcherRect(button) {
-    // A pressed button scales slightly, so measure its fixed layout box.
-    const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = button;
-    if (!button.hidden && width && height)
-      return { left, top, width, height, right: left + width, bottom: top + height };
-    return null;
-  }
-
   function install({ owner, draw, shortcuts }) {
-    const buttons = [
-      [draw, 0],
-      ...shortcuts.map((item, i) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'db-floating-shortcut';
-        button.dataset.shortcut = item.id;
-        button.title = item.label;
-        button.setAttribute('aria-label', item.label);
-        button.setAttribute('aria-haspopup', 'dialog');
-        button.hidden = true;
-        button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${item.icon}"/></svg>`;
-        button.addEventListener('click', item.open);
-        document.body.append(button);
-        return [button, i + 1, item];
-      }),
-    ];
+    const dock = document.createElement('div');
+    dock.className = 'db-floating-dock';
+    dock.hidden = true;
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'db-dock-trigger';
+    trigger.title = 'WorkHub shortcuts. Drag to move.';
+    trigger.setAttribute('aria-label', 'WorkHub shortcuts');
+    trigger.setAttribute('aria-controls', 'workHubShortcutPanel');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';
+    const panel = document.createElement('div');
+    panel.id = 'workHubShortcutPanel';
+    panel.className = 'db-shortcut-panel';
+    panel.hidden = true;
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', 'Quick actions');
+    panel.append(draw);
+    const buttons = shortcuts.map(item => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'db-floating-shortcut';
+      button.dataset.shortcut = item.id;
+      button.title = item.label;
+      button.setAttribute('aria-label', item.label);
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.hidden = true;
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${item.icon}"/></svg>`;
+      button.addEventListener('click', item.open);
+      panel.append(button);
+      return [button, item];
+    });
+    dock.append(trigger, panel);
+    document.body.append(dock);
     let account = '',
       frame = null,
       refresh = false,
-      previousBlockers = '';
-    const moving = new Set();
+      previousBlockers = '',
+      drag = null,
+      suppressClick = false,
+      pinned = false,
+      hoverTimer;
     const observed = new WeakSet();
-    function key(button) {
-      return 'workhub.launcher:' + account + ':' + (button.dataset.shortcut || 'draw');
+    const storageKey = name => 'workhub.launcher:' + account + ':' + name;
+
+    function saved() {
+      try {
+        // Start at the former Draw Board button position if the dock has never been moved.
+        for (const name of ['dock', 'draw']) {
+          const value = JSON.parse(root.localStorage.getItem(storageKey(name)));
+          if (Array.isArray(value) && value.length === 2 && value.every(Number.isFinite))
+            return value;
+        }
+      } catch {}
+      return null;
     }
-    function position(button, coords) {
+    function position(coords) {
       if (!coords) {
-        if (button.style.left)
-          for (const side of ['left', 'top', 'right', 'bottom']) button.style.removeProperty(side);
+        for (const side of ['left', 'top', 'right', 'bottom']) dock.style.removeProperty(side);
         return;
       }
-      button.style.right = button.style.bottom = 'auto';
-      button.style.left = coords[0] + 'px';
-      button.style.top = coords[1] + 'px';
-    }
-    function saved(button) {
-      try {
-        const value = JSON.parse(root.localStorage.getItem(key(button)));
-        return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite)
-          ? value
-          : null;
-      } catch {
-        return null;
-      }
+      dock.style.right = dock.style.bottom = 'auto';
+      dock.style.left = coords[0] + 'px';
+      dock.style.top = coords[1] + 'px';
     }
     function blockers() {
       const rects = [];
@@ -145,138 +146,158 @@
       }
       return rects;
     }
-    function placeAndSave(button, rect, desired) {
-      const neighbors = buttons
-        .filter(([other]) => other !== button)
-        .map(([other]) => launcherRect(other))
-        .filter(Boolean);
-      const bounds = viewport();
-      const point = resolvePosition(
-        bounds,
-        rect,
-        withinViewport(bounds, rect, desired),
-        neighbors,
-        blockers()
-      );
-      position(button, point);
-      try {
-        root.localStorage.setItem(key(button), JSON.stringify(point));
-      } catch {}
+    function placeDock(bounds, rect, desired, fixed) {
+      const point = withinViewport(bounds, rect, desired);
+      const next =
+        nearestSpace(bounds, rect, point, fixed, 8) ||
+        nearestSpace(bounds, rect, point, fixed, 0) ||
+        point;
+      position(next);
+      return next;
     }
-    for (const [button, index] of buttons) {
-      button.style.setProperty('--launcher-index', index);
-      let drag,
-        suppress = false;
-      button.addEventListener('pointerdown', event => {
-        if (event.button !== 0 || !event.isPrimary) return;
-        const rect = launcherRect(button);
-        if (!rect) return;
-        suppress = false;
-        drag = {
-          owner: account,
-          id: event.pointerId,
-          x: event.clientX,
-          y: event.clientY,
-          rect,
-          moved: false,
-        };
-        moving.add(button);
-        button.setPointerCapture(event.pointerId);
-      });
-      button.addEventListener('pointermove', event => {
-        if (event.pointerId !== drag?.id) return;
-        const dx = event.clientX - drag.x,
-          dy = event.clientY - drag.y;
-        if (drag.moved || Math.hypot(dx, dy) > 7) {
-          drag.moved = true;
-          position(
-            button,
-            withinViewport(viewport(), drag.rect, [drag.rect.left + dx, drag.rect.top + dy])
-          );
-        }
-      });
-      function finish(event) {
-        if (event.pointerId !== drag?.id) return;
-        const { moved, owner } = drag;
-        drag = null;
-        moving.delete(button);
-        if (!moved) return;
-        suppress = true;
-        const rect = launcherRect(button);
-        if (rect && owner === account) placeAndSave(button, rect, [rect.left, rect.top]);
-        else scheduleFit();
+    function placeMenu(bounds = viewport(), fixed = blockers()) {
+      if (panel.hidden) return;
+      panel.style.maxWidth = bounds.right - bounds.left + 'px';
+      panel.style.maxHeight = bounds.bottom - bounds.top + 'px';
+      const dockRect = dock.getBoundingClientRect();
+      const size = { width: panel.offsetWidth, height: panel.offsetHeight };
+      const point = withinViewport(bounds, size, [
+        dockRect.right - size.width,
+        dockRect.top - size.height,
+      ]);
+      const next =
+        nearestSpace(bounds, size, point, [dockRect, ...fixed], 0) ||
+        nearestSpace(bounds, size, point, [dockRect], 0) ||
+        point;
+      panel.style.left = next[0] - dockRect.left + 'px';
+      panel.style.top = next[1] - dockRect.top + 'px';
+    }
+    function showMenu() {
+      if (dock.hidden || !panel.hidden) return;
+      panel.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      placeMenu();
+    }
+    function closeMenu(restoreFocus = false) {
+      root.clearTimeout(hoverTimer);
+      pinned = false;
+      if (panel.hidden) return;
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+      panel.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+    }
+    dock.addEventListener('pointerenter', event => {
+      root.clearTimeout(hoverTimer);
+      if (event.pointerType === 'mouse' && !drag) showMenu();
+    });
+    dock.addEventListener('pointerleave', event => {
+      if (event.pointerType === 'mouse' && !pinned)
+        hoverTimer = root.setTimeout(() => {
+          if (!pinned && !panel.contains(document.activeElement)) closeMenu();
+        }, 220);
+    });
+    dock.addEventListener('focusout', event => {
+      if (!dock.contains(event.relatedTarget) && !dock.matches(':hover')) closeMenu();
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!panel.hidden && !dock.contains(event.target)) closeMenu();
+    });
+    dock.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || panel.hidden) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+    });
+    trigger.addEventListener('click', event => {
+      if (suppressClick && event.detail !== 0) {
+        suppressClick = false;
+        return;
       }
-      button.addEventListener('pointerup', finish);
-      button.addEventListener('pointercancel', finish);
-      button.addEventListener('lostpointercapture', finish);
-      button.addEventListener(
-        'click',
-        event => {
-          if (!suppress || event.detail === 0) return;
-          suppress = false;
-          event.preventDefault();
-          event.stopImmediatePropagation();
-        },
-        true
-      );
-      button.addEventListener('keydown', event => {
-        if (
-          !event.altKey ||
-          !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
-        )
-          return;
-        event.preventDefault();
-        const r = launcherRect(button);
-        if (!r) return;
-        placeAndSave(button, r, [
-          r.left + (event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0),
-          r.top + (event.key === 'ArrowUp' ? -16 : event.key === 'ArrowDown' ? 16 : 0),
-        ]);
-      });
+      if (panel.hidden) {
+        pinned = true;
+        showMenu();
+      } else closeMenu();
+    });
+    panel.addEventListener(
+      'click',
+      event => {
+        if (event.target.closest('button')) closeMenu(true);
+      },
+      true
+    );
+
+    function savePosition(desired) {
+      const point = placeDock(viewport(), dock.getBoundingClientRect(), desired, blockers());
+      try {
+        root.localStorage.setItem(storageKey('dock'), JSON.stringify(point));
+      } catch {}
+      placeMenu();
     }
+    trigger.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      suppressClick = false;
+      drag = {
+        owner: account,
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        rect: dock.getBoundingClientRect(),
+        moved: false,
+      };
+      trigger.setPointerCapture(event.pointerId);
+    });
+    trigger.addEventListener('pointermove', event => {
+      if (event.pointerId !== drag?.id) return;
+      const dx = event.clientX - drag.x,
+        dy = event.clientY - drag.y;
+      if (drag.moved || Math.hypot(dx, dy) > 7) {
+        if (!drag.moved) closeMenu();
+        drag.moved = true;
+        position(withinViewport(viewport(), drag.rect, [drag.rect.left + dx, drag.rect.top + dy]));
+      }
+    });
+    function finish(event) {
+      if (event.pointerId !== drag?.id) return;
+      const { moved, owner } = drag;
+      drag = null;
+      if (moved) {
+        suppressClick = true;
+        if (!dock.hidden && owner === account) {
+          const rect = dock.getBoundingClientRect();
+          savePosition([rect.left, rect.top]);
+        }
+      }
+      scheduleFit();
+    }
+    trigger.addEventListener('pointerup', finish);
+    trigger.addEventListener('pointercancel', finish);
+    trigger.addEventListener('lostpointercapture', finish);
+    trigger.addEventListener('keydown', event => {
+      if (!event.altKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key))
+        return;
+      event.preventDefault();
+      const rect = dock.getBoundingClientRect();
+      savePosition([
+        rect.left + (event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0),
+        rect.top + (event.key === 'ArrowUp' ? -16 : event.key === 'ArrowDown' ? 16 : 0),
+      ]);
+    });
     function fit() {
       frame = null;
       const needsLayout = refresh;
       refresh = false;
-      if (document.documentElement.hasAttribute('data-workhub-startup')) return;
+      if (drag || dock.hidden || document.documentElement.hasAttribute('data-workhub-startup'))
+        return;
       const fixed = blockers();
       const geometry = fixed.map(r => [r.left, r.top, r.right, r.bottom].join(',')).join(';');
       if (!needsLayout && geometry === previousBlockers) return;
       previousBlockers = geometry;
-      const preferences = buttons
-        .filter(([button]) => !button.hidden)
-        .map(([button]) => [button, saved(button)]);
-      if (!preferences.length) return;
+      const coords = saved();
+      if (!coords && dock.style.left) position(null);
+      const rect = dock.getBoundingClientRect();
       const bounds = viewport();
-      const neighbors = [];
-      const pending = [];
-      // Restore CSS defaults before measuring, so they follow the active site design.
-      for (const [button, coords] of preferences)
-        if (!coords && !moving.has(button)) position(button, null);
-      for (const [button, coords] of preferences) {
-        const rect = launcherRect(button);
-        if (!rect) continue;
-        if (moving.has(button)) {
-          neighbors.push(rect);
-          continue;
-        }
-        const desired = coords || [rect.left, rect.top];
-        const point = withinViewport(bounds, rect, desired);
-        pending.push({
-          button,
-          rect,
-          coords,
-          point,
-          fitsViewport: point[0] === desired[0] && point[1] === desired[1],
-        });
-      }
-      // Preserve placements that still fit before filling space for displaced shortcuts.
-      pending.sort((a, b) => b.fitsViewport - a.fitsViewport);
-      for (const { button, rect, coords, point } of pending) {
-        const next = resolvePosition(bounds, rect, point, neighbors, fixed);
-        if (coords || next[0] !== rect.left || next[1] !== rect.top) position(button, next);
-        neighbors.push(at(rect, next));
-      }
+      placeDock(bounds, rect, coords || [rect.left, rect.top], fixed);
+      placeMenu(bounds, fixed);
     }
     function scheduleScrollFit() {
       if (frame === null) frame = root.requestAnimationFrame(fit);
@@ -306,20 +327,22 @@
     observer.observe(document.documentElement, { attributeFilter: ['data-workhub-startup'] });
     observer.observe(document.body, {
       childList: true,
-      attributeFilter: ['data-hub-design', 'data-wd-nav-collapsed'],
+      attributeFilter: ['class', 'data-hub-design', 'data-wd-nav-collapsed'],
     });
     root.addEventListener('resize', scheduleFit);
     root.addEventListener('scroll', scheduleScrollFit, { passive: true });
     root.visualViewport?.addEventListener('resize', scheduleFit);
     root.visualViewport?.addEventListener('scroll', scheduleFit);
     return {
+      trigger,
       sync() {
-        account = owner();
-        for (const [button, , item] of buttons) {
-          if (item)
-            button.hidden =
-              !account || !item.allowed() || document.body.matches('.hub-private,.hub-present');
-        }
+        const next = owner();
+        const hidden = !next || document.body.matches('.hub-private,.hub-present');
+        if (hidden || next !== account) closeMenu();
+        account = next;
+        for (const [button, item] of buttons) button.hidden = hidden || !item.allowed();
+        dock.hidden = hidden || (draw.hidden && buttons.every(([button]) => button.hidden));
+        if (dock.hidden) closeMenu();
         scheduleFit();
       },
     };
