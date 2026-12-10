@@ -17,7 +17,12 @@
     `<button type="button" class="gli-button ${cls}" data-gli="${action}" ${attrs}>${label}</button>`;
   const option = (value, label, selected) =>
     `<option value="${esc(value)}"${String(value) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`;
-  const issueLabels = new Map([...E.FIELDS, ['dueDate', 'Due date']]);
+  const issueLabels = new Map([
+    ...E.FIELDS,
+    ['dueDate', 'Due date'],
+    ['extras', 'Additional details'],
+    ['subItems', 'Sub-items'],
+  ]);
   const tableFields = [
     'reference',
     'title',
@@ -28,7 +33,20 @@
     'dueDate',
     'description',
     'resolution',
+    'extras',
+    'subItems',
   ];
+  const icons = {
+    edit: 'M12 20h9M16 4a2.8 2.8 0 0 1 4 4L9 19l-5 1 1-5Z',
+    delete: 'M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7',
+    task: 'M9 5h6m-7-2h8v4H8zm-2 2H5v16h14V5h-1m-9 9 2 2 4-5',
+    link: 'm10 13 4-4m-6 8-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2 6a3.5 3.5 0 0 0 5 0l4-4a3.5 3.5 0 0 0-5-5l-1 1',
+    filter: 'M3 5h18l-7 8v5l-4 2v-7Z',
+  };
+  const icon = name =>
+    `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
+  const iconLabel = (name, label) =>
+    `${icon(name)}<span class="gli-action-label" aria-hidden="true">${esc(label)}</span>`;
   const displayKey = account => 'workhub.golive-issues.display:' + account;
   function install(a) {
     let owner = '',
@@ -52,6 +70,7 @@
       notice = '',
       problem = false,
       serial = 0;
+    const columnFilters = new Map();
     const $ = id => document.getElementById(id),
       state = () => a.state(),
       project = () => state().projects.find(p => p.id === pid),
@@ -88,6 +107,7 @@
       query = '';
       category = 'all';
       page = 0;
+      columnFilters.clear();
       notice = '';
       problem = false;
     }
@@ -113,8 +133,11 @@
       const focus = document.activeElement,
         id = focus?.id,
         start = focus?.selectionStart,
-        end = focus?.selectionEnd;
+        end = focus?.selectionEnd,
+        horizontal = $('gliIssueTableScroll')?.scrollLeft || 0;
       el.outerHTML = render(pid);
+      const tableScroll = $('gliIssueTableScroll');
+      if (tableScroll) tableScroll.scrollLeft = horizontal;
       if (id && $(id)) {
         $(id).focus({ preventScroll: true });
         if (typeof start === 'number') $(id).setSelectionRange?.(start, end);
@@ -130,8 +153,14 @@
       notice = message;
       problem = false;
     }
+    function filterValue(issue, key) {
+      if (key === 'extras') return issue.extras.length ? 'Has additional details' : '';
+      if (key === 'subItems') return issueSubItems(issue).length ? 'Has sub-items' : '';
+      return String(issue[key] ?? '');
+    }
     function visible() {
       const term = query.trim().toLowerCase();
+      const filters = [...columnFilters];
       return records().filter(
         issue =>
           (category === 'all' || E.category(issue.status) === category) &&
@@ -141,7 +170,8 @@
                 .toLowerCase()
                 .includes(term)
             ) ||
-            issue.extras.some(x => (x.header + ' ' + x.value).toLowerCase().includes(term)))
+            issue.extras.some(x => (x.header + ' ' + x.value).toLowerCase().includes(term))) &&
+          filters.every(([key, allowed]) => allowed.has(filterValue(issue, key)))
       );
     }
     function card(projectId) {
@@ -237,12 +267,37 @@
       }
       return `<section class="gli-panel gli-import"><div class="gli-panel-head"><div><span class="gli-eyebrow">BRING YOUR ISSUES TOGETHER</span><h3>Import issues</h3><p>Upload an Excel or text file, or paste a list or table.</p></div>${btn('cancel-import', 'Close', '', 'gli-quiet')}</div><div class="gli-import-grid"><div class="gli-import-upload"><span class="gli-upload-symbol" aria-hidden="true">↥</span><strong>Upload a file</strong><p>Excel (.xlsx / .xls), text (.txt), CSV or TSV.</p>${btn('browse', busy ? 'Reading…' : 'Choose file', busy ? 'disabled' : '', 'gli-primary')}<input id="gliFile" type="file" accept=".xlsx,.xls,.txt,.csv,.tsv" hidden></div><div><label class="gli-field"><span>Paste a list or table</span><textarea id="gliPaste" rows="6" placeholder="One issue per line, or paste rows copied from Excel…">${esc(paste)}</textarea></label><label class="gli-field"><span>Paste format</span><select id="gliPasteMode">${option('auto', 'Automatic: tabular paste or one issue per line', pasteMode)}${option('list', 'One issue per line', pasteMode)}${option('table', 'Table with headers (tab or CSV)', pasteMode)}</select></label>${btn('preview-paste', 'Review pasted issues', busy ? 'disabled' : '', 'gli-secondary')}</div></div>${preview}</section>`;
     }
-    function issueActions(issue) {
-      const taskButton =
+    function issueActions(issue, iconOnly = false) {
+      let taskButton =
         a.projectSourceTaskButton?.(pid, 'issue', issue.id, 'gli-button gli-quiet') || '';
+      if (iconOnly && taskButton) {
+        const template = document.createElement('template');
+        template.innerHTML = taskButton;
+        for (const button of template.content.querySelectorAll('button')) {
+          const label = button.textContent.trim().replace(/^＋\s*/, '');
+          button.setAttribute('aria-label', label);
+          button.classList.add('gli-action-icon');
+          button.innerHTML = iconLabel(
+            button.dataset.action === 'project-link-issue-item' ? 'link' : 'task',
+            label
+          );
+        }
+        taskButton = template.innerHTML;
+      }
       const actions = can('edit')
-        ? btn('edit', 'Edit', `data-id="${esc(issue.id)}"`, 'gli-quiet') +
-          btn('delete', 'Delete', `data-id="${esc(issue.id)}"`, 'gli-quiet gli-danger')
+        ? [
+            ['edit', 'Edit', 'gli-quiet'],
+            ['delete', 'Delete', 'gli-quiet gli-danger'],
+          ]
+            .map(([action, label, style]) =>
+              btn(
+                action,
+                iconOnly ? iconLabel(action, label) : label,
+                `data-id="${esc(issue.id)}"${iconOnly ? ` aria-label="${label}"` : ''}`,
+                style + (iconOnly ? ' gli-action-icon' : '')
+              )
+            )
+            .join('')
         : '';
       return taskButton || actions
         ? `<div class="gli-issue-actions">${taskButton}${actions}</div>`
@@ -257,10 +312,20 @@
         extra = issue.extras.length;
       return `<article class="gli-issue" style="--gli-order:${Math.min(index, 8)}"><div class="gli-issue-top"><span class="gli-number">${esc(issue.reference || '#' + String(index + 1).padStart(2, '0'))}</span><div class="gli-tags"><span class="gli-status gli-status-${status}">${esc(issue.status || 'Status not set')}</span>${issue.priority ? `<span class="gli-priority">${esc(issue.priority)}</span>` : ''}</div></div><h3>${esc(issue.title)}</h3>${issue.description ? `<p class="gli-description">${esc(issue.description)}</p>` : ''}<div class="gli-meta"><span>◌ ${esc(issue.owner || 'Owner not set')}</span>${issue.reported ? `<span>◷ ${esc(issue.reported)}</span>` : ''}${issue.dueDate ? `<span>Due ${esc(issue.dueDate)}</span>` : ''}${extra ? `<span>＋ ${extra} additional detail${extra === 1 ? '' : 's'}</span>` : ''}</div>${issue.resolution ? `<div class="gli-resolution"><strong>Resolution / remarks</strong><p>${esc(issue.resolution)}</p></div>` : ''}${issueExtraDetails(issue)}${subItemList(issue)}${issueActions(issue)}</article>`;
     }
-    function issueTable(issues) {
-      return `<div class="gli-issue-table-scroll" role="region" aria-label="Project issues table" tabindex="0">
+    function issueTable(issues, hasIssues) {
+      const heading = key => {
+        const label = esc(issueLabels.get(key));
+        const filtered = columnFilters.has(key);
+        return `<th scope="col"><div class="gli-column-heading"><span>${label}</span>${btn(
+          'open-column-filter',
+          icon('filter'),
+          `id="gliFilter-${key}" data-column="${key}" aria-haspopup="dialog" aria-label="Filter ${label}${filtered ? ' (active)' : ''}" title="Filter ${label}"${hasIssues ? '' : ' disabled'}`,
+          'gli-column-filter' + (filtered ? ' is-active' : '')
+        )}</div></th>`;
+      };
+      return `<div id="gliIssueTableScroll" class="gli-issue-table-scroll" role="region" aria-label="Project issues table" tabindex="0">
         <table class="gli-issue-table" aria-label="Project issues">
-          <thead><tr>${tableFields.map(key => `<th scope="col">${esc(issueLabels.get(key))}</th>`).join('')}<th scope="col">Additional details</th><th scope="col">Sub-items</th><th scope="col">Actions</th></tr></thead>
+          <thead><tr>${tableFields.map(heading).join('')}<th scope="col">Actions</th></tr></thead>
           <tbody>${issues
             .map(
               issue =>
@@ -271,15 +336,100 @@
                       return `<th scope="row" class="gli-table-summary">${value}</th>`;
                     if (key === 'status' && value)
                       return `<td><span class="gli-status gli-status-${E.category(issue.status)}">${value}</span></td>`;
+                    if (key === 'extras') return `<td>${issueExtraDetails(issue)}</td>`;
+                    if (key === 'subItems') return `<td>${subItemList(issue)}</td>`;
                     return `<td${key === 'description' || key === 'resolution' ? ' class="gli-table-text"' : ''}>${value}</td>`;
                   })
-                  .join(
-                    ''
-                  )}<td>${issueExtraDetails(issue)}</td><td>${subItemList(issue)}</td><td>${issueActions(issue)}</td></tr>`
+                  .join('')}<td>${issueActions(issue, true)}</td></tr>`
             )
             .join('')}</tbody>
         </table>
-      </div>`;
+      </div>${issues.length ? '' : emptyIssues(hasIssues)}`;
+    }
+    function emptyIssues(hasIssues) {
+      return `<div class="gli-empty"><span aria-hidden="true">✳</span><h4>${hasIssues ? 'No issues match this view' : 'Your register is ready'}</h4><p>${hasIssues ? 'Try changing your search or filters.' : 'Add an issue, upload a file, or paste your list to get started.'}</p></div>`;
+    }
+    function openColumnFilter(button) {
+      const key = button.dataset.column;
+      if (!tableFields.includes(key) || $('gliColumnDialog')) return;
+      const values = [...new Set(records().map(issue => filterValue(issue, key)))].sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true })
+      );
+      const selected = new Set(values.filter(value => columnFilters.get(key)?.has(value) ?? true));
+      const dialog = document.createElement('dialog');
+      dialog.id = 'gliColumnDialog';
+      dialog.className = 'gli-column-dialog';
+      dialog.setAttribute('aria-labelledby', 'gliColumnDialogTitle');
+      dialog.innerHTML = `<form>
+        <h3 id="gliColumnDialogTitle">Filter ${esc(issueLabels.get(key))}</h3>
+        <label class="gli-field"><span>Find values</span><input type="search" data-filter-search autofocus></label>
+        <label class="gli-filter-option"><input type="checkbox" data-filter-all> Select all shown</label>
+        <div class="gli-filter-values" role="group" aria-label="Column values">${values
+          .map((value, i) => {
+            const label = value.length > 180 ? value.slice(0, 180) + '…' : value || '(Blanks)';
+            return `<label class="gli-filter-option"><input type="checkbox" value="${i}"${selected.has(value) ? ' checked' : ''}><span>${esc(label)}</span></label>`;
+          })
+          .join('')}</div>
+        <p class="gli-filter-empty" role="status" hidden>No values match your search.</p>
+        <div class="gli-actions">
+          <button type="submit" class="gli-button gli-primary">Apply filter</button>
+          <button type="button" data-filter-matching class="gli-button gli-secondary" hidden>Apply matching values</button>
+          <button type="button" data-filter-clear class="gli-button gli-secondary"${columnFilters.has(key) ? '' : ' disabled'}>Clear filter</button>
+          <button type="button" data-filter-cancel class="gli-button gli-quiet">Cancel</button>
+        </div>
+      </form>`;
+      const search = dialog.querySelector('[data-filter-search]');
+      const all = dialog.querySelector('[data-filter-all]');
+      const matching = dialog.querySelector('[data-filter-matching]');
+      const choices = [...dialog.querySelectorAll('.gli-filter-values input')];
+      const searchable = values.map(value => (value || '(Blanks)').toLocaleLowerCase());
+      let shown = choices;
+      function updateChecks() {
+        const count = shown.filter(choice => choice.checked).length;
+        all.checked = shown.length > 0 && count === shown.length;
+        all.indeterminate = count > 0 && count < shown.length;
+        all.disabled = !shown.length;
+      }
+      search.addEventListener('input', () => {
+        const term = search.value.trim().toLocaleLowerCase();
+        shown = choices.filter((choice, i) => {
+          const match = searchable[i].includes(term);
+          choice.parentElement.hidden = !match;
+          return match;
+        });
+        matching.hidden = !term || !shown.length;
+        dialog.querySelector('.gli-filter-empty').hidden = !!shown.length;
+        updateChecks();
+      });
+      all.addEventListener('change', () => {
+        for (const choice of shown) choice.checked = all.checked;
+        updateChecks();
+      });
+      dialog.querySelector('.gli-filter-values').addEventListener('change', updateChecks);
+      function apply(allowed) {
+        if (allowed && allowed.length !== values.length) columnFilters.set(key, new Set(allowed));
+        else columnFilters.delete(key);
+        page = 0;
+        dialog.close();
+        refresh();
+        $(button.id)?.focus({ preventScroll: true });
+      }
+      dialog.querySelector('form').addEventListener('submit', event => {
+        event.preventDefault();
+        apply(choices.filter(choice => choice.checked).map(choice => values[Number(choice.value)]));
+      });
+      dialog.querySelector('[data-filter-clear]').addEventListener('click', () => apply());
+      matching.addEventListener('click', () =>
+        apply(shown.map(choice => values[Number(choice.value)]))
+      );
+      dialog.querySelector('[data-filter-cancel]').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => {
+        dialog.remove();
+        if (document.activeElement === document.body) $(button.id)?.focus({ preventScroll: true });
+      });
+      updateChecks();
+      $('gliWorkspace').append(dialog);
+      dialog.showModal();
     }
     function render(projectId) {
       sync();
@@ -290,12 +440,13 @@
         pages = Math.max(1, Math.ceil(shown.length / 20));
       page = Math.min(page, pages - 1);
       const pageIssues = shown.slice(page * 20, (page + 1) * 20);
-      const issueList = pageIssues.length
-        ? display === 'table'
-          ? issueTable(pageIssues)
-          : `<div class="gli-issues">${pageIssues.map((issue, i) => issueCard(issue, page * 20 + i)).join('')}</div>`
-        : `<div class="gli-issues"><div class="gli-empty"><span aria-hidden="true">✳</span><h4>${all.length ? 'No issues match this view' : 'Your register is ready'}</h4><p>${all.length ? 'Try a different search or status.' : 'Add an issue, upload a file, or paste your list to get started.'}</p></div></div>`;
-      return `<section id="gliWorkspace" class="gli-workspace" data-owner="${esc(owner)}" data-project="${esc(pid)}"><header class="gli-hero"><div><span class="gli-eyebrow">PROJECTS / GO-LIVE</span><h2>Every issue, in sight.</h2><p>A clear place to capture, follow and share the issues encountered during Go-Live.</p><div class="gli-actions">${can('edit') ? btn('new', '+ Add issue', '', 'gli-primary') + btn('open-import', '↥ Import issues', '', 'gli-light') : ''}</div></div><div class="gli-hero-mark" aria-hidden="true"><span>✓</span><i></i><b>01</b><b>02</b><b>03</b></div></header><div class="gli-stats"><div><span>ISSUES</span><strong>${m.total}</strong><small>in this project</small></div><div><span>OPEN / PENDING</span><strong>${m.open}</strong><small>needs attention</small></div><div><span>IN PROGRESS</span><strong>${m.progress}</strong><small>being worked on</small></div><div><span>RESOLVED / CLOSED</span><strong>${m.resolved}</strong><small>completed</small></div><div><span>OTHER / BLANK</span><strong>${m.other}</strong><small>other statuses</small></div></div>${notice ? `<div class="gli-notice${problem ? ' is-error' : ''}" role="status">${esc(notice)}</div>` : ''}${editorView()}${importView()}<section class="gli-panel gli-register"><div class="gli-panel-head"><div><span class="gli-eyebrow">THE ISSUE REGISTER</span><h3>Project issues</h3><p>Search or filter your list, then export the issues currently shown.</p></div><div class="gli-actions">${can('export') ? btn('export-pdf', 'PDF', busy ? 'disabled' : '', 'gli-secondary') + btn('export-jpg', 'JPG', busy ? 'disabled' : '', 'gli-secondary') + btn('export-excel', 'Excel', busy ? 'disabled' : '', 'gli-secondary') : ''}</div></div><p class="gli-hint">PDF and JPG are formatted as a report. If the JPG spans multiple pages, the download contains numbered JPG files in a ZIP.</p><div class="gli-toolbar"><label><span class="gli-sr">Search issues</span><input id="gliQuery" type="search" value="${esc(query)}" placeholder="Search issue, owner, status or details…"></label><label><span class="gli-sr">Filter by status</span><select id="gliCategory">${option('all', 'All statuses', category)}${option('open', 'Open / pending', category)}${option('progress', 'In progress', category)}${option('resolved', 'Resolved / closed', category)}${option('other', 'Other or blank', category)}</select></label><strong>${shown.length.toLocaleString()} shown</strong><label class="gli-display"><span>Change Display</span><select id="gliDisplay">${option('cards', 'Cards', display)}${option('table', 'Excel-style table', display)}</select></label></div>${issueList}${pages > 1 ? `<div class="gli-paging">${btn('previous', '← Previous', page ? '' : 'disabled', 'gli-quiet')}<span>Page ${page + 1} of ${pages}</span>${btn('next', 'Next →', page + 1 < pages ? '' : 'disabled', 'gli-quiet')}</div>` : ''}</section></section>`;
+      const issueList =
+        display === 'table'
+          ? issueTable(pageIssues, !!all.length)
+          : pageIssues.length
+            ? `<div class="gli-issues">${pageIssues.map((issue, i) => issueCard(issue, page * 20 + i)).join('')}</div>`
+            : emptyIssues(!!all.length);
+      return `<section id="gliWorkspace" class="gli-workspace" data-owner="${esc(owner)}" data-project="${esc(pid)}"><header class="gli-hero"><div><span class="gli-eyebrow">PROJECTS / GO-LIVE</span><h2>Every issue, in sight.</h2><p>A clear place to capture, follow and share the issues encountered during Go-Live.</p><div class="gli-actions">${can('edit') ? btn('new', '+ Add issue', '', 'gli-primary') + btn('open-import', '↥ Import issues', '', 'gli-light') : ''}</div></div><div class="gli-hero-mark" aria-hidden="true"><span>✓</span><i></i><b>01</b><b>02</b><b>03</b></div></header><div class="gli-stats"><div><span>ISSUES</span><strong>${m.total}</strong><small>in this project</small></div><div><span>OPEN / PENDING</span><strong>${m.open}</strong><small>needs attention</small></div><div><span>IN PROGRESS</span><strong>${m.progress}</strong><small>being worked on</small></div><div><span>RESOLVED / CLOSED</span><strong>${m.resolved}</strong><small>completed</small></div><div><span>OTHER / BLANK</span><strong>${m.other}</strong><small>other statuses</small></div></div>${notice ? `<div class="gli-notice${problem ? ' is-error' : ''}" role="status">${esc(notice)}</div>` : ''}${editorView()}${importView()}<section class="gli-panel gli-register"><div class="gli-panel-head"><div><span class="gli-eyebrow">THE ISSUE REGISTER</span><h3>Project issues</h3><p>Search or filter your list, then export the issues currently shown.</p></div><div class="gli-actions">${can('export') ? btn('export-pdf', 'PDF', busy ? 'disabled' : '', 'gli-secondary') + btn('export-jpg', 'JPG', busy ? 'disabled' : '', 'gli-secondary') + btn('export-excel', 'Excel', busy ? 'disabled' : '', 'gli-secondary') : ''}</div></div><p class="gli-hint">PDF and JPG are formatted as a report. If the JPG spans multiple pages, the download contains numbered JPG files in a ZIP.</p><div class="gli-toolbar"><label><span class="gli-sr">Search issues</span><input id="gliQuery" type="search" value="${esc(query)}" placeholder="Search issue, owner, status or details…"></label><label><span class="gli-sr">Filter by status</span><select id="gliCategory">${option('all', 'All statuses', category)}${option('open', 'Open / pending', category)}${option('progress', 'In progress', category)}${option('resolved', 'Resolved / closed', category)}${option('other', 'Other or blank', category)}</select></label><strong>${shown.length.toLocaleString()} shown</strong><label class="gli-display"><span>Change Display</span><select id="gliDisplay">${option('cards', 'Cards', display)}${option('table', 'Excel-style table', display)}</select></label>${columnFilters.size ? btn('clear-column-filters', 'Clear column filters', '', 'gli-secondary') : ''}</div>${issueList}${pages > 1 ? `<div class="gli-paging">${btn('previous', '← Previous', page ? '' : 'disabled', 'gli-quiet')}<span>Page ${page + 1} of ${pages}</span>${btn('next', 'Next →', page + 1 < pages ? '' : 'disabled', 'gli-quiet')}</div>` : ''}</section></section>`;
     }
     function newEditor(issue = null) {
       editor = issue
@@ -428,16 +579,17 @@
       const expectedOwner = owner,
         expectedProject = pid,
         token = ++serial,
-        p = project();
+        p = project(),
+        shown = visible();
       const pack = {
         project: p.name,
         workspace: state().workhub?.preferences?.workspace || 'WorkHub',
         createdAt: new Date().toISOString(),
-        issues: copy(visible()),
+        issues: copy(shown),
         scope:
-          query || category !== 'all'
+          query || category !== 'all' || columnFilters.size
             ? [
-                'Filtered view · ' + visible().length + ' of ' + records().length + ' issues',
+                'Filtered view · ' + shown.length + ' of ' + records().length + ' issues',
                 category !== 'all'
                   ? 'Status: ' +
                     {
@@ -448,6 +600,10 @@
                     }[category]
                   : '',
                 query ? 'Search: ' + query : '',
+                columnFilters.size
+                  ? 'Column filters: ' +
+                    [...columnFilters.keys()].map(key => issueLabels.get(key)).join(', ')
+                  : '',
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -492,7 +648,17 @@
     }
     async function handle(el) {
       const action = el.dataset.gli;
-      if (action === 'new') {
+      if (action === 'open-column-filter') {
+        openColumnFilter(el);
+        return;
+      }
+      if (action === 'clear-column-filters') {
+        columnFilters.clear();
+        page = 0;
+        refresh();
+        $('gliQuery')?.focus({ preventScroll: true });
+        return;
+      } else if (action === 'new') {
         guard('edit');
         newEditor();
         importing = false;

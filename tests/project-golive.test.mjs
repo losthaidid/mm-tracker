@@ -8,6 +8,11 @@ function fixture(t) {
   const dom = new JSDOM('<body><div id="view"></div></body>', {runScripts:'outside-only',url:'https://example.test/',pretendToBeVisual:true});
   t.after(() => dom.window.close());
   const w=dom.window,d=w.document; Object.assign(w,{Blob,TextEncoder,TextDecoder,setImmediate,clearImmediate});
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new w.Event('close'));
+  };
   for (const file of ['vendor/jszip.min.js','vendor/ssf.js','validator-engine.js','validator-files.js','vendor/sheetjs/xlsx.full.min.js','project-golive-engine.js','project-golive-files.js','project-golive.js']) w.eval(source(file));
   let data={activeProjectId:'p',projects:[{id:'p',name:'Launch A'},{id:'q',name:'Launch B'}],workhub:{preferences:{workspace:'My WorkHub'}}};
   let owner='one',ready=true,edit=true,exportable=true,downloads=[];
@@ -123,6 +128,67 @@ test('Go-Live Change Display keeps the current issue page and actions when switc
   x.setOwner('one');
   assert.equal(d.getElementById('gliDisplay').value, 'table');
   assert.deepEqual(copy(x.state()), before);
+});
+
+test('Go-Live table combines value filters, keeps headers available with no matches, and exports the filtered rows', async t => {
+  const x = fixture(t), { d, ui, input, w } = x;
+  await ui.handle({ dataset: { gli: 'open-import' } });
+  input('gliPaste', 'Issue ID\tIssue\tStatus\tOwner\n0001\tVPN issue\tOpen\tAisyah\n0002\tLabel issue\tClosed\tAisyah\n0003\tPrinter issue\tOpen\tAmir\n0004\tPassword issue\tOpen\t');
+  await ui.handle({ dataset: { gli: 'preview-paste' } });
+  await ui.handle({ dataset: { gli: 'commit-import' } });
+  input('gliDisplay', 'table', 'change');
+  const visibleIds = () => [...d.querySelectorAll('.gli-issue-table tbody tr')]
+    .map(row => row.cells[0].textContent);
+  const filter = async key => {
+    await ui.handle(d.getElementById('gliFilter-' + key));
+    const dialog = d.getElementById('gliColumnDialog');
+    assert.equal(dialog.open, true);
+    return dialog;
+  };
+  const selectValue = (dialog, label, checked) => {
+    const choice = [...dialog.querySelectorAll('.gli-filter-values label')]
+      .find(option => option.textContent.trim() === label)?.querySelector('input');
+    assert.ok(choice);
+    if (choice.checked !== checked) choice.click();
+  };
+  const apply = dialog => dialog.querySelector('form')
+    .dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+
+  const edit = d.querySelector('.gli-issue-table [data-gli="edit"]');
+  assert.equal(edit.getAttribute('aria-label'), 'Edit');
+  assert.ok(edit.querySelector('svg'));
+  assert.equal(edit.querySelector('.gli-action-label').textContent, 'Edit');
+  const status = await filter('status');
+  selectValue(status, 'Closed', false);
+  apply(status);
+  assert.deepEqual(visibleIds(), ['0001', '0003', '0004']);
+  assert.match(d.getElementById('gliFilter-status').getAttribute('aria-label'), /active/);
+
+  const owner = await filter('owner');
+  owner.querySelector('[data-filter-search]').value = 'Aisyah';
+  owner.querySelector('[data-filter-search]').dispatchEvent(new w.Event('input', { bubbles: true }));
+  owner.querySelector('[data-filter-matching]').click();
+  assert.deepEqual(visibleIds(), ['0001']);
+  await ui.handle({ dataset: { gli: 'export-excel' } });
+  const bytes = new Uint8Array(await x.downloads[0].blob.arrayBuffer());
+  const workbook = await w.WorkHubValidatorFiles.read(x.file(bytes, 'out.xlsx'), { displayValues: true });
+  assert.deepEqual(copy(workbook.sheets[1].rows.slice(1).map(row => row[0])), ['0001']);
+  assert.match(workbook.sheets[0].rows.at(-1)[1], /Column filters: Status, Owner/);
+
+  input('gliCategory', 'resolved', 'change');
+  assert.deepEqual(visibleIds(), []);
+  assert.match(d.querySelector('.gli-empty').textContent, /No issues match/);
+  assert.ok(d.getElementById('gliFilter-status'));
+  (await filter('status')).querySelector('[data-filter-clear]').click();
+  assert.deepEqual(visibleIds(), ['0002']);
+  await ui.handle(d.querySelector('[data-gli="clear-column-filters"]'));
+  input('gliCategory', 'all', 'change');
+  assert.deepEqual(visibleIds(), ['0001', '0002', '0003', '0004']);
+  const blanks = await filter('owner');
+  blanks.querySelector('[data-filter-all]').click();
+  selectValue(blanks, '(Blanks)', true);
+  apply(blanks);
+  assert.deepEqual(visibleIds(), ['0004']);
 });
 
 test('Go-Live reads a text file as issue lines and rejects stale imports after a project change', async t=>{

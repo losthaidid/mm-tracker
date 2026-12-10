@@ -237,12 +237,14 @@
 }
 .gli-toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   margin: 20px 0;
 }
 .gli-toolbar label:first-child {
   flex: 1;
+  min-width: min(12rem, 100%);
 }
 .gli-toolbar strong {
   white-space: nowrap;
@@ -389,6 +391,94 @@
   top: 0;
   z-index: 1;
   background: color-mix(in srgb, var(--card, #fff) 88%, var(--gli-teal));
+}
+.gli-column-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gli-button.gli-column-filter,
+.gli-button.gli-action-icon {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+.gli-column-filter svg,
+.gli-action-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.gli-column-filter.is-active {
+  background: #147d6c;
+  border-color: #147d6c;
+  color: #fff;
+}
+.gli-action-label {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: -3px;
+  bottom: calc(100% + 4px);
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #173c40;
+  color: #fff;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.gli-action-icon:is(:hover, :focus-visible) {
+  z-index: 2;
+}
+.gli-action-icon:is(:hover, :focus-visible) .gli-action-label {
+  display: block;
+}
+.gli-column-dialog {
+  margin: auto;
+  width: min(29rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 20px;
+  border: 1px solid var(--gli-border);
+  border-radius: 14px;
+  background: var(--card, #fff);
+  color: var(--ink, #173c40);
+}
+.gli-column-dialog::backdrop {
+  background: #112e395e;
+}
+.gli-column-dialog h3 {
+  margin: 0 0 14px;
+}
+.gli-column-dialog .gli-actions {
+  margin-top: 14px;
+}
+.gli-filter-values {
+  max-height: min(35vh, 15rem);
+  overflow-y: auto;
+  border: 1px solid var(--gli-border);
+  border-radius: 8px;
+}
+.gli-filter-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+}
+.gli-filter-option input {
+  flex: none;
+}
+.gli-filter-option[hidden],
+.gli-column-dialog [data-filter-matching][hidden] {
+  display: none;
+}
+.gli-filter-empty {
+  margin: 8px 0;
 }
 .gli-issue-table tbody tr:nth-child(even) {
   background: color-mix(in srgb, var(--card, #fff) 96%, var(--gli-teal));
