@@ -1491,7 +1491,10 @@ function updateIssueTaskItemOptions(picker, old, projectId, companyId) {
 
 function taskFromIssue(source) {
   const { record, projectId } = source;
-  const boardStatus = WorkHubTaskProjectItems.issueBoardStatus(record);
+  const boardStatus = WorkHubTaskProjectItems.issueBoardStatus(
+    record,
+    state.projects.find(p => p.id === projectId)
+  );
   return {
     taskType: 'Project',
     linkId: projectId,

@@ -6,6 +6,7 @@
   const workspace = [['workspace', 'edit']];
   const setup = feature => [...workspace, [feature, 'edit']];
   const settings = {
+    gliStatusSettings: [['specs', 'edit']],
     hubSettingsHeader: workspace,
     websiteDesignButton: workspace,
     appearance: setup('studio.theme'),

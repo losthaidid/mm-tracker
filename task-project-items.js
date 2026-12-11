@@ -34,17 +34,14 @@
     ({ completed: 'done', inProgress: 'doing', blocked: 'blocked' })[
       root.WorkHubProjectStandupEngine.category(item.status)
     ] || 'todo';
-  function issueBoardStatus(issue) {
+  function issueBoardStatus(issue, project) {
+    const group = root.WorkHubGoLiveIssuesEngine.category(issue.status, project?.goLiveStatuses);
     const status = issue.status
       .trim()
       .toLowerCase()
       .replace(/[\s_./-]+/g, ' ');
-    if (status === 'blocked' || status === 'on hold') return 'blocked';
-    return (
-      { resolved: 'done', progress: 'doing' }[
-        root.WorkHubGoLiveIssuesEngine.category(issue.status)
-      ] || 'todo'
-    );
+    if (group === 'open' && (status === 'blocked' || status === 'on hold')) return 'blocked';
+    return { resolved: 'done', progress: 'doing' }[group] || 'todo';
   }
 
   const findIssue = (d, projectId, issueId) =>
@@ -146,7 +143,16 @@
           Object.assign(task, task._issueTaskValues);
         }
         task.doneDate = issue?.resolvedDate || '';
-        Tasks.setStatus(task, issue ? issueBoardStatus(issue) : 'todo', task.doneDate);
+        Tasks.setStatus(
+          task,
+          issue
+            ? issueBoardStatus(
+                issue,
+                d.projects.find(p => p.id === sourceProject(task))
+              )
+            : 'todo',
+          task.doneDate
+        );
       } else if (task.projectItemId) {
         const item = items.get(task.projectItemId);
         const source = matches(task, item) ? item : null;
@@ -214,17 +220,17 @@
     issue.priority ||= task.priority || '';
   }
 
-  function projectItemFromIssue(item, issue) {
+  function projectItemFromIssue(item, issue, project) {
     item.description = issue.title;
     item.priority = itemPriority[taskPriority(issue.priority)] || 'B';
     item.dueDate = issue.dueDate || '';
     item.remarks = issue.description;
     item.feedback = issue.resolution;
-    const board = issueBoardStatus(issue);
+    const board = issueBoardStatus(issue, project);
     const status = ['Testing', 'Development', 'UAT', 'Pending Review'].find(
       v => v.toLowerCase() === issue.status.toLowerCase()
     );
-    item.status = status || itemStatus[board];
+    item.status = board === 'doing' && status ? status : itemStatus[board];
     if (board === 'done' && issue.resolvedDate && item.statusDate !== issue.resolvedDate) {
       item.statusDate = issue.resolvedDate;
       item._statusDateExplicit = true;
@@ -276,7 +282,11 @@
       ...(existing ? {} : { remarks: '', feedback: '' }),
       subTasks: [],
     };
-    projectItemFromIssue(item, issue);
+    projectItemFromIssue(
+      item,
+      issue,
+      d.projects.find(p => p.id === projectId)
+    );
   }
 
   function prepare(next, previous, canEdit, restoring, today) {
@@ -340,16 +350,23 @@
     }
 
     for (const project of next.projects) {
+      const previousProject = oldProjects.get(project.id);
+      const groupsChanged = !same(previousProject?.goLiveStatuses, project.goLiveStatuses);
       const oldIssues = new Map(
-        (oldProjects.get(project.id)?.goLiveIssues || []).map(issue => [issue.id, issue])
+        (previousProject?.goLiveIssues || []).map(issue => [issue.id, issue])
       );
       for (const issue of project.goLiveIssues || []) {
         const before = oldIssues.get(issue.id);
-        if (!before || issueFields.some(key => !same(issue[key], before[key]))) {
+        if (
+          !before ||
+          (groupsChanged &&
+            issueBoardStatus(before, previousProject) !== issueBoardStatus(issue, project)) ||
+          issueFields.some(key => !same(issue[key], before[key]))
+        ) {
           adopt(issue, taskForIssue(next, project.id, issue.id), before || issue);
-          const board = issueBoardStatus(issue);
+          const board = issueBoardStatus(issue, project);
           const children = issue.subItems || [];
-          if (board === 'done' && before && issueBoardStatus(before) !== 'done') {
+          if (board === 'done' && before && issueBoardStatus(before, previousProject) !== 'done') {
             issue.resolvedDate ||= today;
             issue.subItems = children.map(sub => ({ ...sub, status: 'Completed' }));
           } else if (
@@ -370,7 +387,12 @@
     for (const item of next.specs) {
       if (!item.goLiveIssueId) continue;
       const issue = findIssue(next, item.projectId, item.goLiveIssueId);
-      if (issue) projectItemFromIssue(item, issue);
+      if (issue)
+        projectItemFromIssue(
+          item,
+          issue,
+          next.projects.find(p => p.id === item.projectId)
+        );
     }
   }
 
@@ -382,7 +404,13 @@
       const statuses = new Map(item.subItems.map(sub => [sub.id, sub.status]));
       for (const sub of issue.subItems || [])
         if (statuses.has(sub.id)) sub.status = statuses.get(sub.id);
-      if (itemBoardStatus(item) === 'done' && issueBoardStatus(issue) !== 'done') {
+      if (
+        itemBoardStatus(item) === 'done' &&
+        issueBoardStatus(
+          issue,
+          d.projects.find(p => p.id === item.projectId)
+        ) !== 'done'
+      ) {
         issue.status = 'Resolved';
         issue.resolvedDate = item.statusDate || today;
       }

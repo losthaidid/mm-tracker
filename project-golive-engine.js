@@ -301,11 +301,43 @@
     }
   }
   function validate(state) {
-    for (const p of state.projects || [])
+    for (const p of state.projects || []) {
       if (p.goLiveIssues !== undefined) validateIssues(p.goLiveIssues);
+      if (p.goLiveStatuses !== undefined) validateStatuses(p.goLiveStatuses);
+    }
   }
-  function category(status) {
+  const statusKey = status => status.trim().replace(/\s+/g, ' ').toLowerCase();
+  const fixedGroup = status =>
+    ['open', 'in progress', 'blocked', 'resolved'].includes(statusKey(status));
+  function validateStatuses(rows) {
+    if (!Array.isArray(rows) || rows.length > 200) throw Error('Use up to 200 status definitions.');
+    const seen = new Set();
+    for (const row of rows) {
+      if (
+        !validText(row?.name, 120) ||
+        !row.name.trim() ||
+        !/^#[a-f0-9]{6}$/i.test(row.color) ||
+        !['open', 'progress', 'resolved', 'other'].includes(row.group)
+      )
+        throw Error('Enter a status name, colour and group.');
+      const key = statusKey(row.name);
+      if (seen.has(key)) throw Error('Use each status name only once.');
+      if (fixedGroup(key) && row.group !== category(key))
+        throw Error('Open, In progress, Blocked and Resolved use fixed task groups.');
+      seen.add(key);
+    }
+  }
+  function definition(status, definitions) {
+    if (!definitions?.length) return;
+    const key = statusKey(status);
+    return definitions.find(row => statusKey(row.name) === key);
+  }
+  function category(status, definitions) {
+    return definition(status, definitions)?.group ?? defaultCategory(status);
+  }
+  function defaultCategory(status) {
     const x = normal(status);
+
     if (['closed', 'resolved', 'complete', 'completed', 'done', 'fixed'].includes(x))
       return 'resolved';
     if (
@@ -324,9 +356,9 @@
     if (['open', 'new', 'pending', 'blocked', 'on hold', 'not started'].includes(x)) return 'open';
     return 'other';
   }
-  function metrics(issues) {
+  function metrics(issues, definitions) {
     const m = { total: issues.length, open: 0, progress: 0, resolved: 0, other: 0 };
-    for (const issue of issues) m[category(issue.status)]++;
+    for (const issue of issues) m[category(issue.status, definitions)]++;
     return m;
   }
   function statusCounts(issues) {
@@ -353,6 +385,10 @@
     validateIssues,
     validate,
     category,
+    definition,
+    validateStatuses,
+    fixedGroup,
+    statusKey,
     metrics,
     statusCounts,
     letter,

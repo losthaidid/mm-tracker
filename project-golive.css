@@ -807,3 +807,166 @@ body[data-motion='off'] .gli-issue,
   cursor: pointer;
   margin-block: 4px 10px;
 }
+
+.gli-tools {
+  margin: 14px 0;
+  flex-wrap: wrap;
+}
+.gli-tools select {
+  max-width: min(100%, 240px);
+}
+.gli-tools-dialog {
+  --gli-teal: #138f7b;
+  --gli-ink: var(--ink, #173c40);
+  --gli-border: #819d9945;
+  width: min(850px, calc(100vw - 24px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.gli-tools-dialog * {
+  box-sizing: border-box;
+}
+.gli-tools-dialog .gli-panel-head {
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.gli-tools-dialog h3 {
+  margin: 0;
+}
+.gli-tools-dialog p {
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.gli-tools-dialog [role='alert'] {
+  color: var(--danger, #bc4141);
+}
+.gli-tools-dialog :is(input, select),
+.gli-tools select {
+  color: inherit;
+  background: var(--card, #fff);
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid #859d9c88;
+  border-radius: 9px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.87rem;
+}
+.gli-tools-dialog input[type='color'] {
+  padding: 3px;
+  width: 44px;
+  cursor: pointer;
+}
+.gli-tools-dialog input[type='checkbox'] {
+  min-height: auto;
+}
+.gli-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--gli-border);
+}
+.gli-setting-row :is(label, strong, select, input:not([type='color'])) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.gli-setting-row [name='width'] {
+  max-width: 96px;
+}
+.gli-setting-row > div {
+  display: flex;
+  gap: 4px;
+}
+.gli-tool-footer {
+  position: sticky;
+  bottom: -20px;
+  background: var(--card, #fff);
+  padding-block: 12px;
+}
+.gli-pivot-fields {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-height: 140px;
+  overflow: auto;
+}
+.gli-pivot-fields span {
+  padding: 6px 10px;
+  cursor: grab;
+  border: 1px solid var(--gli-border);
+  border-radius: 7px;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.gli-pivot-slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.gli-pivot-slots label {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: #138f7b12;
+  border-radius: 10px;
+  font-size: 0.83rem;
+}
+.gli-pivot-slots .is-over {
+  outline: 2px dashed #138f7b;
+}
+.gli-tools-dialog .gli-preview-table {
+  max-height: 42vh;
+}
+.gli-tools-dialog thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.gli-tools-dialog tbody th {
+  position: sticky;
+  left: 0;
+}
+.gli-tools-dialog td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gli-tools-dialog tbody tr:last-child,
+.gli-tools-dialog td:last-child {
+  font-weight: 700;
+  background: #138f7b12;
+}
+.gli-issue-table[style] :is(th, td, .gli-table-summary, .gli-table-text) {
+  min-width: 0;
+  max-width: none;
+}
+.gli-issue-table[style] .gli-column-heading span {
+  min-width: 0;
+}
+.gli-issue-table[style] .gli-status {
+  white-space: normal;
+  max-width: 100%;
+}
+@media (max-width: 700px) {
+  .gli-setting-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gli-setting-row label,
+  .gli-setting-row strong {
+    grid-column: 1/-1;
+  }
+  .gli-pivot-slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gli-setting-row [name='width'] {
+    max-width: 100%;
+  }
+  .gli-tools-dialog {
+    padding: 12px;
+  }
+  .gli-tool-footer {
+    bottom: -12px;
+  }
+}

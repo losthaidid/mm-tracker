@@ -31,7 +31,7 @@
     };
     check();
     const keys = extras(pack.issues),
-      metrics = E.metrics(pack.issues);
+      metrics = E.metrics(pack.issues, pack.statuses);
     const fixed = [
       'Issue ID / reference',
       'Issue / summary',
@@ -66,7 +66,7 @@
         counts.set(item.header, number);
         values.set(JSON.stringify([item.header, number]), item.value);
       }
-      const state = E.category(issue.status);
+      const state = E.category(issue.status, pack.statuses);
       data.push(
         [
           issue.reference,
@@ -255,7 +255,7 @@
     y += 6;
     await write(pack.scope || 'All project issues', 17, '#73908d');
     y += 24;
-    const m = E.metrics(pack.issues),
+    const m = E.metrics(pack.issues, pack.statuses),
       cards = [
         ['ISSUES', m.total, '#143d43'],
         ['OPEN / PENDING', m.open, '#b46f18'],

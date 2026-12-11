@@ -41,6 +41,11 @@
     },
   ];
   const ITEMS = {
+    gliStatusSettings: [
+      'work',
+      'Set Go-Live issue colours and completion groups for the active project.',
+      'issue status colours categories project',
+    ],
     handoverLayoutSettings: [
       'work',
       'Design the cover, sections, and styling of handover PDFs.',
